@@ -408,16 +408,17 @@ struct JoinPanelPresenter: View {
 
     var body: some View {
         EmptyView()
-            .onChange(of: isPresented) { oldValue, newValue in
-                if #available(macOS 14.0, *) {
-                    // Two-parameter form available in macOS 14+
-                    _ = oldValue; _ = newValue
-                } else {
-                    // Single-parameter form in macOS 13
-                    _ = newValue
+            if #available(macOS 14.0, *) {
+                .onChange(of: isPresented) { _, presented in
+                    if presented {
+                        presentPanel()
+                    }
                 }
-                if newValue {
-                    presentPanel()
+            } else {
+                .onChange(of: isPresented) { presented in
+                    if presented {
+                        presentPanel()
+                    }
                 }
             }
     }

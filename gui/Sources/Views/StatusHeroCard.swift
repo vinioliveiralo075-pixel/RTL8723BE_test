@@ -106,15 +106,10 @@ private struct StatusRing: View {
         }
         .frame(width: 72, height: 72)
         .onAppear { restartAnimations() }
-        .onChange(of: phase) { oldPhase, newPhase in
-            if #available(macOS 14.0, *) {
-                // Two-parameter form available in macOS 14+
-                _ = oldPhase; _ = newPhase
-            } else {
-                // Single-parameter form in macOS 13
-                _ = newPhase
-            }
-            restartAnimations()
+        if #available(macOS 14.0, *) {
+            .onChange(of: phase) { _, _ in restartAnimations() }
+        } else {
+            .onChange(of: phase) { _ in restartAnimations() }
         }
     }
 

@@ -59,16 +59,16 @@ struct LogCard: View {
                     }
                     .frame(minHeight: 120, maxHeight: .infinity)
                     .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: Design.Radius.control))
-                    .onChange(of: model.filteredLogs.last?.id) { oldValue, newValue in
-                        if #available(macOS 14.0, *) {
-                            // Two-parameter form available in macOS 14+
-                            _ = oldValue; _ = newValue
-                        } else {
-                            // Single-parameter form in macOS 13
-                            _ = newValue
+                    if #available(macOS 14.0, *) {
+                        .onChange(of: model.filteredLogs.last?.id) { _, newValue in
+                            guard autoScroll, let newValue else { return }
+                            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(newValue, anchor: .bottom) }
                         }
-                        guard autoScroll, let newValue else { return }
-                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(newValue, anchor: .bottom) }
+                    } else {
+                        .onChange(of: model.filteredLogs.last?.id) { newValue in
+                            guard autoScroll, let newValue else { return }
+                            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(newValue, anchor: .bottom) }
+                        }
                     }
                 }
                 Text("Driver messages: /usr/bin/log show --last 10m --predicate 'eventMessage CONTAINS \"RTL8723BE\"'")
