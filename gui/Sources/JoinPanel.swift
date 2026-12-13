@@ -408,17 +408,9 @@ struct JoinPanelPresenter: View {
 
     var body: some View {
         EmptyView()
-            if #available(macOS 14.0, *) {
-                .onChange(of: isPresented) { _, presented in
-                    if presented {
-                        presentPanel()
-                    }
-                }
-            } else {
-                .onChange(of: isPresented) { presented in
-                    if presented {
-                        presentPanel()
-                    }
+            .onChangeCompat(of: isPresented) { presented in
+                if presented {
+                    presentPanel()
                 }
             }
     }

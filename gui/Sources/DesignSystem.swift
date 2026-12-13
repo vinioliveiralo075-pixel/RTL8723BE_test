@@ -4,6 +4,21 @@
 
 import SwiftUI
 
+// MARK: - onChange compatibility helper (macOS 13.0+ / 14.0+)
+
+extension View {
+    /// Cross-version compatible `.onChange` that works with macOS 13.0 (Ventura) and 14.0+ (Sonoma).
+    /// Uses the 2-parameter overload on macOS 14+, and the 1-parameter overload on macOS 13.
+    @ViewBuilder
+    func onChangeCompat<V: Equatable>(of value: V, perform action: @escaping (V) -> Void) -> some View {
+        if #available(macOS 14.0, *) {
+            self.onChange(of: value) { _, newValue in action(newValue) }
+        } else {
+            self.onChange(of: value) { newValue in action(newValue) }
+        }
+    }
+}
+
 /// The design language of the UI.
 ///
 /// Centralizes spacing, corner radii, colors and a few reusable containers, with a single purpose: **make each visual decision

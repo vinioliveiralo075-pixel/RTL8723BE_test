@@ -98,11 +98,7 @@ struct SettingsPage: View {
     private var generalSection: some View {
         Section("General") {
             Toggle("Open at login", isOn: $launchAtLogin)
-                if #available(macOS 14.0, *) {
-                    .onChange(of: launchAtLogin) { _, enabled in setLaunchAtLogin(enabled) }
-                } else {
-                    .onChange(of: launchAtLogin) { enabled in setLaunchAtLogin(enabled) }
-                }
+                .onChangeCompat(of: launchAtLogin) { enabled in setLaunchAtLogin(enabled) }
             LabeledContent {
                 Button("Check for Updates…") { NSWorkspace.shared.open(Vendor.releasesURL) }
             } label: {

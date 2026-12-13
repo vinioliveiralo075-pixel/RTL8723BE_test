@@ -106,11 +106,7 @@ private struct StatusRing: View {
         }
         .frame(width: 72, height: 72)
         .onAppear { restartAnimations() }
-        if #available(macOS 14.0, *) {
-            .onChange(of: phase) { _, _ in restartAnimations() }
-        } else {
-            .onChange(of: phase) { _ in restartAnimations() }
-        }
+        .onChangeCompat(of: phase) { _ in restartAnimations() }
     }
 
     private func restartAnimations() {
