@@ -14,7 +14,7 @@ echo "=== Building Native macOS GUI Application & DMG Installer ==="
 # 1. Ensure build directory exists before any compilation
 mkdir -p "${PROJECT_DIR}/build"
 
-# 2. Ensure kext and CLI are built (using Makefile with macOS 13.0 deployment target)
+# 2. Ensure kext and CLI are built (using Makefile with macOS 13.7 deployment target)
 echo "[*] Building kext and CLI via Makefile..."
 make -C "${PROJECT_DIR}" all || { echo "ERROR: Make build failed"; exit 1; }
 
@@ -38,9 +38,9 @@ mkdir -p "${APP_BUNDLE}/Contents/Resources"
 # 6. Reuse the checked-in icon; packaging must not depend on a live graphics session.
 cp "${PROJECT_DIR}/gui/AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 
-# 7. Compile Swift GUI binary (macOS 13.0 deployment target matching kext)
+# 7. Compile Swift GUI binary (macOS 13.7 deployment target matching kext)
 echo "[*] Compiling Swift/AppKit GUI binary..."
-swiftc -O -parse-as-library -swift-version 5 -target x86_64-apple-macosx13.0 \
+swiftc -O -parse-as-library -swift-version 5 -target x86_64-apple-macosx13.7 \
     -import-objc-header "${PROJECT_DIR}/gui/RTL8723BEBridge.h" \
     -framework AppKit -framework SwiftUI -framework IOKit -framework ServiceManagement \
     "${PROJECT_DIR}"/gui/Sources/*.swift "${PROJECT_DIR}"/gui/Sources/Views/*.swift \

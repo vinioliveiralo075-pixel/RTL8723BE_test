@@ -5,7 +5,7 @@ SDK_PATH := $(shell xcrun --sdk macosx --show-sdk-path)
 CXX := clang++
 CC := clang
 
-KEXT_CXXFLAGS := -arch x86_64 -mmacosx-version-min=13.0 -mkernel -fno-builtin -fno-common \
+KEXT_CXXFLAGS := -arch x86_64 -mmacosx-version-min=13.7 -mkernel -fno-builtin -fno-common \
                  -fno-exceptions -fno-rtti -nostdinc -std=c++14 -O2 \
                  -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT \
                  -Wno-deprecated-declarations \
@@ -13,13 +13,13 @@ KEXT_CXXFLAGS := -arch x86_64 -mmacosx-version-min=13.0 -mkernel -fno-builtin -f
                  -I"$(SDK_PATH)/System/Library/Frameworks/Kernel.framework/Headers" \
                  -Isrc -MMD -MP
 
-KEXT_CFLAGS   := -arch x86_64 -mmacosx-version-min=13.0 -mkernel -fno-builtin -fno-common \
+KEXT_CFLAGS   := -arch x86_64 -mmacosx-version-min=13.7 -mkernel -fno-builtin -fno-common \
                  -nostdinc -O2 \
                  -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT \
                  -isysroot "$(SDK_PATH)" \
                  -I"$(SDK_PATH)/System/Library/Frameworks/Kernel.framework/Headers"
 
-KEXT_LDFLAGS  := -arch x86_64 -mmacosx-version-min=13.0 -Wl,-kext -nostdlib \
+KEXT_LDFLAGS  := -arch x86_64 -mmacosx-version-min=13.7 -Wl,-kext -nostdlib \
                  -lkmodc++ -lkmod -lcc_kext -isysroot "$(SDK_PATH)"
 
 KEXT_BUNDLE   := build/RTL8723BEWiFi.kext

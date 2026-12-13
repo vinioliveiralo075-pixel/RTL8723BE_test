@@ -23,7 +23,7 @@
 	<key>CFBundleVersion</key>
 	<string>1.3.0</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
+	<string>13.7.6</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Issen Software Group</string>
 	<key>NSHighResolutionCapable</key>

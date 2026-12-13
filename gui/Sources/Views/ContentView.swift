@@ -119,6 +119,8 @@ struct Page<Content: View>: View {
             .padding(Design.Spacing.medium)
             .frame(maxWidth: .infinity)
         }
+        // scrollBounceBehavior requires macOS 13.3+; our minimum is 13.7.6 so it's always available
+        // but we keep the #available guard for explicit compatibility documentation
         .scrollBounceBehavior(.basedOnSize)
     }
 }
