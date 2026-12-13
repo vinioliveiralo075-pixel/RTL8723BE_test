@@ -1,0 +1,31 @@
+﻿name: Build RTL8723BE Kext and DMG
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-dmg:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build kext and create DMG
+        shell: bash
+        run: |
+          if [ -f "./scripts/build_dmg.sh" ]; then
+            chmod +x ./scripts/build_dmg.sh
+            ./scripts/build_dmg.sh
+          else
+            make
+            make dmg
+          fi
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RTL8723BE-Ventura-Sonoma-DMG
+          path: "**/*.dmg"
+          if-no-files-found: warn
