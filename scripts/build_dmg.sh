@@ -11,18 +11,34 @@ DMG_OUT="${PROJECT_DIR}/dist/RTL8723BE_WiFi_Installer.dmg"
 
 echo "=== Building Native macOS GUI Application & DMG Installer ==="
 
-# 1. Ensure kext and CLI are built
-make -C "${PROJECT_DIR}" all
+# 1. Ensure build directory exists before any compilation
+mkdir -p "${PROJECT_DIR}/build"
 
-# 2. Prepare .app bundle layout
+# 2. Ensure kext and CLI are built (using Makefile with macOS 13.0 deployment target)
+echo "[*] Building kext and CLI via Makefile..."
+make -C "${PROJECT_DIR}" all || { echo "ERROR: Make build failed"; exit 1; }
+
+# 3. Verify kext binary exists
+if [[ ! -f "${PROJECT_DIR}/build/RTL8723BEWiFi.kext/Contents/MacOS/RTL8723BEWiFi" ]]; then
+    echo "ERROR: Kext binary not found after build"
+    exit 1
+fi
+
+# 4. Verify CLI binary exists
+if [[ ! -f "${PROJECT_DIR}/tools/rtl8723be_cli" ]]; then
+    echo "ERROR: CLI binary not found after build"
+    exit 1
+fi
+
+# 5. Prepare .app bundle layout
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${APP_BUNDLE}/Contents/MacOS"
 mkdir -p "${APP_BUNDLE}/Contents/Resources"
 
-# 3. Reuse the checked-in icon; packaging must not depend on a live graphics session.
+# 6. Reuse the checked-in icon; packaging must not depend on a live graphics session.
 cp "${PROJECT_DIR}/gui/AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 
-# 4. Compile Swift GUI binary
+# 7. Compile Swift GUI binary (macOS 13.0 deployment target matching kext)
 echo "[*] Compiling Swift/AppKit GUI binary..."
 swiftc -O -parse-as-library -swift-version 5 -target x86_64-apple-macosx13.0 \
     -import-objc-header "${PROJECT_DIR}/gui/RTL8723BEBridge.h" \
@@ -30,7 +46,7 @@ swiftc -O -parse-as-library -swift-version 5 -target x86_64-apple-macosx13.0 \
     "${PROJECT_DIR}"/gui/Sources/*.swift "${PROJECT_DIR}"/gui/Sources/Views/*.swift \
     -o "${APP_BUNDLE}/Contents/MacOS/RTL8723BEWirelessUtility"
 
-# 5. Populate Bundle Resources (Info.plist, RTL8723BEWiFi.kext, rtl8723be_cli, stage_opencore.sh)
+# 8. Populate Bundle Resources (Info.plist, RTL8723BEWiFi.kext, rtl8723be_cli, stage_opencore.sh)
 cp "${PROJECT_DIR}/gui/Info.plist" "${APP_BUNDLE}/Contents/Info.plist"
 cp -R "${PROJECT_DIR}/build/RTL8723BEWiFi.kext" "${APP_BUNDLE}/Contents/Resources/RTL8723BEWiFi.kext"
 cp "${PROJECT_DIR}/tools/rtl8723be_cli" "${APP_BUNDLE}/Contents/Resources/rtl8723be_cli"
@@ -39,12 +55,12 @@ cp "${PROJECT_DIR}/docs/TESTING.md" "${APP_BUNDLE}/Contents/Resources/Testing Gu
 mkdir -p "${APP_BUNDLE}/Contents/Resources/Licenses"
 cp "${PROJECT_DIR}/LICENSE" "${PROJECT_DIR}/NOTICE.md" "${PROJECT_DIR}/LICENSES/"*.txt "${APP_BUNDLE}/Contents/Resources/Licenses/"
 
-# 6. Ad-hoc sign the .app bundle
+# 9. Ad-hoc sign the .app bundle
 codesign --force --deep --sign - "${APP_BUNDLE}"
 codesign --verify --deep --strict "${APP_BUNDLE}"
 echo "[+] Signed and verified ${APP_BUNDLE}"
 
-# 7. Build the installer package (app -> /Applications, CLI -> /usr/local/bin).
+# 10. Build the installer package (app -> /Applications, CLI -> /usr/local/bin).
 #    The kext stays inside the app and is loaded after login only; it is never installed
 #    where macOS would start it at boot. Nothing touches NVRAM or the EFI partition.
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${PROJECT_DIR}/src/Info.plist")"
@@ -76,7 +92,7 @@ productbuild --distribution "${PKG_WORK}/Distribution.xml" --resources "${PKG_WO
 pkgutil --check-signature "${PKG_OUT}" >/dev/null 2>&1 || true
 echo "[+] Installer package: ${PKG_OUT}"
 
-# 8. Assemble DMG: installer, uninstaller, docs and licence.
+# 11. Assemble DMG: installer, uninstaller, docs and licence.
 rm -rf "${DMG_ROOT}"
 mkdir -p "${DMG_ROOT}"
 cp "${PKG_OUT}" "${DMG_ROOT}/Install RTL8723BE WiFi.pkg"

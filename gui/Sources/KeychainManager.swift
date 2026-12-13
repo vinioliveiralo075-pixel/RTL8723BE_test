@@ -3,7 +3,6 @@
 
 import Foundation
 import Security
-import Observation
 
 /// Keychain service identifier for storing Wi-Fi credentials.
 private let keychainService = "com.rtl8723be.macos.wifi.credentials"
@@ -27,7 +26,7 @@ enum KeychainError: LocalizedError, Equatable {
 
 /// Manager for storing, retrieving, and removing Wi-Fi passwords in the macOS Keychain.
 /// Uses `kSecClassGenericPassword` with the SSID as the account and BSSID as a label for uniqueness.
-@Observable
+/// Plain class (no ObservableObject needed) for macOS 13+ compatibility.
 @MainActor
 final class KeychainManager {
     /// Shared instance for app-wide access.
