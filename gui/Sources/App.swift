@@ -74,6 +74,10 @@ private func staticWifiSymbol(for rssi: Int) -> String {
 /// Brings the main window forward (also used from the menu bar panel).
 @MainActor
 func presentMainWindow(_ openWindow: OpenWindowAction) {
-    NSApp.activate()
+    if #available(macOS 14.0, *) {
+        NSApp.activate()
+    } else {
+        NSApp.activate(ignoringOtherApps: true)
+    }
     openWindow(id: "main")
 }

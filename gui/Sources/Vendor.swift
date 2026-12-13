@@ -35,7 +35,11 @@ enum Vendor {
         var link = base
         link[.link] = website
         credits.append(NSAttributedString(string: website.host() ?? website.absoluteString, attributes: link))
-        NSApp.activate()
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 }
