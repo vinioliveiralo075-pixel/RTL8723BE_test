@@ -2985,7 +2985,7 @@ void RTL8723BE::handleEAPOLFrame(const uint8_t *frame, size_t len, size_t hdrLen
         rtl_crypto::hmac_sha1(fPTK, 16, k, 4 + bodyLen, digest);
         memcpy(k + 81, digest, 16);
         transmitRawFrame(Q_MGNT, m2, 32 + 4 + bodyLen, DESC_RATE1M);
-        IOLog("RTL8723BE-[4WAY]: Transmitted EAPOL M2. Total len=%u bytes\n", 32 + 4 + bodyLen);
+        IOLog("RTL8723BE-[4WAY]: Transmitted EAPOL M2. Total len=%zu bytes\n", 32 + 4 + bodyLen);
         IOLog("RTL8723BE-[4WAY]: M2 MIC (calculated): ");
         for (int i = 0; i < 16; i++) IOLog("%02x", digest[i]); IOLog("\n");
         IOLog("RTL8723BE-[4WAY]: Awaiting M3 from AP...\n");

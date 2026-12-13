@@ -8,12 +8,6 @@
 #include <IOKit/IOKitLib.h>
 #include "../src/RTL8723BE_ipc.h"
 
-// PHY mode constants for UI display
-#define RTL8723BE_PHY_UNKNOWN 0
-#define RTL8723BE_PHY_CCK     1  // 802.11b
-#define RTL8723BE_PHY_OFDM    2  // 802.11g
-#define RTL8723BE_PHY_HT20    3  // 802.11n HT 20MHz
-
 static inline int rtl_open_client(io_connect_t *outConn) {
     CFMutableDictionaryRef matchDict = IOServiceMatching("RTL8723BE");
     if (!matchDict) return -1;

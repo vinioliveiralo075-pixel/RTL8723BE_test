@@ -185,7 +185,8 @@ private:
     void handleDeauthFrame(const uint8_t *frame, size_t len);
     void sendGroupKeyM2Handshake(const uint8_t *m1_frame, size_t m1_len, size_t eapol_start);
 
-    // Rate Control & PHY
+public:
+    // Rate Control & PHY - public for static rate table access
     enum RateIndex {
         // CCK rates (802.11b)
         RATE_CCK_1M  = 0,
@@ -219,6 +220,8 @@ private:
         uint8_t  mcsOrRate;    // rate index or MCS index
         int8_t   rssiThresh;   // minimum RSSI to use this rate
     };
+
+private:
     const RateInfo* getRateInfo(uint8_t rateIdx) const;
     uint8_t selectTxRate(int8_t rssi, bool htCapable) const;
     void buildHtCapabilitiesIE(uint8_t *out, size_t &pos) const;

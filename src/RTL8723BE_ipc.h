@@ -10,6 +10,13 @@
 #define RTL8723BE_MAX_PASSPHRASE_LEN  64
 #define RTL8723BE_MAX_SCAN_APS        32
 
+// PHY mode constants (shared between kext and GUI)
+// Values match RTL8723BEDiscoveredAP.phy_mode and RTL8723BEStatus definitions
+#define RTL8723BE_PHY_UNKNOWN 0  // Unknown / not determined
+#define RTL8723BE_PHY_CCK     1  // 802.11b (CCK/DSSS)
+#define RTL8723BE_PHY_OFDM    2  // 802.11g (OFDM)
+#define RTL8723BE_PHY_HT20    3  // 802.11n HT 20MHz
+
 enum RTL8723BEMethodIndex {
     kMethodScan           = 0,
     kMethodGetScanResults = 1,
