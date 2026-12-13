@@ -44,7 +44,10 @@ struct RTL8723BEWiFiApp: App {
                 Image(systemName: Design.statusSymbol(for: model.phase))
                     .foregroundStyle(Design.accent(for: model.phase))
                     .symbolRenderingMode(.hierarchical)
-                    .symbolEffect(.variableColor.iterative, isActive: model.phase == .scanning || model.phase == .connecting)
+                    // .symbolEffect(.variableColor.iterative, isActive: ...) is macOS 14+ only
+                    .ifAvailable(macOS 14.0) { view in
+                        view.symbolEffect(.variableColor.iterative, isActive: model.phase == .scanning || model.phase == .connecting)
+                    }
             }
         }
         .menuBarExtraStyle(.window)

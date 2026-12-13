@@ -19,6 +19,7 @@ struct NetworksCard: View {
                 VStack(spacing: 0) {
                     ForEach(model.networks) { network in
                         NetworkRow(network: network,
+                                   model: model,
                                    isCurrent: model.phase == .connected && network.bssid == model.bssid,
                                    onJoin: { joinTarget = network; showJoinPanel = true },
                                    onForget: { forgetTarget = network },
@@ -83,7 +84,10 @@ struct NetworksCard: View {
             Image(systemName: model.isScanning ? "antenna.radiowaves.left.and.right" : "wifi.exclamationmark")
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(.secondary)
-                .symbolEffect(.variableColor.iterative, isActive: model.isScanning)
+                // .symbolEffect(.variableColor.iterative, isActive: ...) is macOS 14+ only
+                .ifAvailable(macOS 14.0) { view in
+                    view.symbolEffect(.variableColor.iterative, isActive: model.isScanning)
+                }
             Text(model.isScanning ? "Scanning…" : "No networks yet")
                 .font(.title3.weight(.semibold))
             Text("The first scan also picks the antenna that hears best (about 3 seconds).")
@@ -103,6 +107,7 @@ struct NetworksCard: View {
 
 private struct NetworkRow: View {
     let network: WiFiNetwork
+    @ObservedObject var model: AppModel
     let isCurrent: Bool
     let onJoin: () -> Void
     let onForget: () -> Void
@@ -170,7 +175,6 @@ private struct NetworkRow: View {
         .onTapGesture(count: 2) { if !isCurrent && network.secured { onJoin() } }
     }
 
-    @Environment(\.model) private var model: AppModel?
     private func modelHasSavedPassword(_ network: WiFiNetwork) -> Bool {
         KeychainManager.shared.hasPassword(ssid: network.ssid, bssid: network.bssid)
     }

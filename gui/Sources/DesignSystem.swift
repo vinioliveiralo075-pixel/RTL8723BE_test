@@ -17,6 +17,17 @@ extension View {
             self.onChange(of: value) { newValue in action(newValue) }
         }
     }
+
+    /// Applies a modifier only on macOS 14.0+ (Sonoma), otherwise returns the view unchanged.
+    /// Useful for macOS 14+ APIs like .symbolEffect that don't exist on macOS 13 (Ventura).
+    @ViewBuilder
+    func ifAvailable(macOS version: Float, transform: @escaping (Self) -> some View) -> some View {
+        if #available(macOS 14.0, *) {
+            transform(self)
+        } else {
+            self
+        }
+    }
 }
 
 /// The design language of the UI.
