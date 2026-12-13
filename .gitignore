@@ -1,0 +1,5 @@
+﻿tests/*.o
+tests/**/*.o
+tests/test_runner.exe
+build/
+dist/
