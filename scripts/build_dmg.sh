@@ -55,9 +55,15 @@ cp "${PROJECT_DIR}/docs/TESTING.md" "${APP_BUNDLE}/Contents/Resources/Testing Gu
 mkdir -p "${APP_BUNDLE}/Contents/Resources/Licenses"
 cp "${PROJECT_DIR}/LICENSE" "${PROJECT_DIR}/NOTICE.md" "${PROJECT_DIR}/LICENSES/"*.txt "${APP_BUNDLE}/Contents/Resources/Licenses/"
 
+# 8b. Fix permissions on kext bundle and resources
+find "${APP_BUNDLE}/Contents/Resources/RTL8723BEWiFi.kext" -type f -name "*.so" -exec chmod 755 {} \; 2>/dev/null || true
+find "${APP_BUNDLE}/Contents/Resources/RTL8723BEWiFi.kext" -type f -name "RTL8723BEWiFi" -exec chmod 755 {} \; 2>/dev/null || true
+chmod +x "${APP_BUNDLE}/Contents/Resources/rtl8723be_cli" 2>/dev/null || true
+chmod +x "${APP_BUNDLE}/Contents/Resources/load_test_kext.sh" 2>/dev/null || true
+
 # 9. Ad-hoc sign the .app bundle
-codesign --force --deep --sign - "${APP_BUNDLE}"
-codesign --verify --deep --strict "${APP_BUNDLE}"
+codesign --force --deep --sign - "${APP_BUNDLE}" || { echo "ERROR: codesign failed"; exit 1; }
+codesign --verify --deep --strict "${APP_BUNDLE}" || { echo "ERROR: codesign verify failed"; exit 1; }
 echo "[+] Signed and verified ${APP_BUNDLE}"
 
 # 10. Build the installer package (app -> /Applications, CLI -> /usr/local/bin).
@@ -78,17 +84,20 @@ while /usr/libexec/PlistBuddy -c "Print :${i}" "${PKG_WORK}/component.plist" >/d
     /usr/libexec/PlistBuddy -c "Add :${i}:BundleIsRelocatable bool false" "${PKG_WORK}/component.plist"
     i=$((i + 1))
 done
+# 10b. Ensure installer scripts are executable
+chmod +x "${PROJECT_DIR}/installer/scripts/preinstall" "${PROJECT_DIR}/installer/scripts/postinstall" 2>/dev/null || true
+
 pkgbuild --root "${PKG_ROOT}" --component-plist "${PKG_WORK}/component.plist" \
     --scripts "${PROJECT_DIR}/installer/scripts" \
     --identifier com.rtl8723be.macos.wifi.pkg --version "${VERSION}" --install-location / \
-    "${PKG_WORK}/RTL8723BE-component.pkg"
+    "${PKG_WORK}/RTL8723BE-component.pkg" || { echo "ERROR: pkgbuild failed"; exit 1; }
 cp "${PROJECT_DIR}/installer/resources/"*.txt "${PKG_WORK}/resources/"
 { cat "${PROJECT_DIR}/LICENSE"; printf '\n\n'; cat "${PROJECT_DIR}/NOTICE.md"; printf '\n\n'; \
   cat "${PROJECT_DIR}/LICENSES/LicenseRef-rtlwifi-firmware.txt"; } > "${PKG_WORK}/resources/License.txt"
 sed "s/__VERSION__/${VERSION}/" "${PROJECT_DIR}/installer/Distribution.xml" > "${PKG_WORK}/Distribution.xml"
 PKG_OUT="${PKG_WORK}/RTL8723BE WiFi ${VERSION}.pkg"
 productbuild --distribution "${PKG_WORK}/Distribution.xml" --resources "${PKG_WORK}/resources" \
-    --package-path "${PKG_WORK}" "${PKG_OUT}"
+    --package-path "${PKG_WORK}" "${PKG_OUT}" || { echo "ERROR: productbuild failed"; exit 1; }
 pkgutil --check-signature "${PKG_OUT}" >/dev/null 2>&1 || true
 echo "[+] Installer package: ${PKG_OUT}"
 

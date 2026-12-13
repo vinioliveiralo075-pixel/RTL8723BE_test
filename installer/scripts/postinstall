@@ -8,5 +8,9 @@ if [[ -d /Library/Extensions/RTL8723BEWiFi.kext ]]; then
     /bin/rm -rf /Library/Extensions/RTL8723BEWiFi.kext
     /usr/bin/logger -t rtl8723be-installer "removed /Library/Extensions/RTL8723BEWiFi.kext"
 fi
+# Remove quarantine attribute from the app bundle (best-effort; ignore failures)
 /usr/bin/xattr -dr com.apple.quarantine "/Applications/RTL8723BE Wireless Utility.app" 2>/dev/null || true
+# Ensure CLI binary is executable
+chmod +x /usr/local/bin/rtl8723be_cli 2>/dev/null || true
+# Always exit 0 - quarantine removal and other ops may fail but install should succeed
 exit 0

@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Issen Software Group
 # Stop the running driver (if any) so the new version can be loaded.
+# This script MUST NOT fail the installation; all operations are best-effort.
 /usr/bin/killall RTL8723BEWirelessUtility rtl8723be_cli 2>/dev/null || true
 if /usr/bin/kmutil showloaded 2>/dev/null | /usr/bin/grep -q com.rtl8723be.macos.wifi; then
     /usr/bin/kmutil unload -b com.rtl8723be.macos.wifi 2>/dev/null || \
-        echo "RTL8723BE: previous driver still in use; the new one takes over after a restart."
+        /usr/bin/logger -t rtl8723be-installer "previous driver still loaded; will take effect after restart"
 fi
+# Always exit 0 - kext unload may fail due to SIP/user approval, but install should continue
 exit 0
