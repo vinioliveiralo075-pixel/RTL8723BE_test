@@ -103,16 +103,17 @@ final class JoinPanel: NSPanel {
 
         let wifiIcon = NSImageView()
         let signalLevel = network.signalLevel
+        let config = NSImage.SymbolConfiguration(pointSize: 36, weight: .light)
         if #available(macOS 14.0, *) {
-            // macOS 14+: variableValue for dynamic Wi-Fi symbol via SymbolConfiguration
-            let baseConfig = NSImage.SymbolConfiguration(pointSize: 36, weight: .light)
-            let variableConfig = baseConfig.applying(NSImage.SymbolConfiguration(variableValue: Double(signalLevel)))
-            wifiIcon.image = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)?
-                .withSymbolConfiguration(variableConfig)
+            // macOS 14+: variableValue via NSImage initializer parameter
+            wifiIcon.image = NSImage(systemSymbolName: "wifi",
+                                      variableValue: Double(signalLevel),
+                                      accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
         } else {
             // macOS 13.7+: static symbol
             wifiIcon.image = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 36, weight: .light))
+                .withSymbolConfiguration(config)
         }
         wifiIcon.contentTintColor = .controlAccentColor
         headerStack.addArrangedSubview(wifiIcon)
