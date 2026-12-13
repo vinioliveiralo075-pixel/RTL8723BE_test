@@ -7,7 +7,7 @@ import SwiftUI
 /// A modern NSPanel-based password entry dialog for joining Wi-Fi networks.
 /// Replaces the old JoinSheet with a native panel that supports keychain integration,
 /// auto-reconnect, and forget network functionality.
-/// Compatible with macOS Ventura (13) and Sonoma (14)+.
+/// Compatible with macOS Ventura (13.7+) and Sonoma (14)+.
 final class JoinPanel: NSPanel {
     private let network: WiFiNetwork
     private let model: AppModel
@@ -15,7 +15,8 @@ final class JoinPanel: NSPanel {
     private var onForget: () -> Void
     private var onCancel: () -> Void
 
-    private var passwordField: NSSecureTextField!
+    // Use NSTextField (common superclass) to allow swapping between NSSecureTextField and NSTextField
+    private var passwordField: NSTextField!
     private var showPasswordButton: NSButton!
     private var savePasswordCheckbox: NSButton!
     private var autoReconnectCheckbox: NSButton!
@@ -25,6 +26,7 @@ final class JoinPanel: NSPanel {
     private var keychainStatusLabel: NSTextField!
 
     private var hasSavedPassword: Bool = false
+    private var isSecureField: Bool = true
 
     init(network: WiFiNetwork, model: AppModel, onJoin: @escaping (String, Bool) -> Void, onForget: @escaping () -> Void, onCancel: @escaping () -> Void) {
         self.network = network
@@ -57,11 +59,11 @@ final class JoinPanel: NSPanel {
         // Center on screen
         center()
 
-        setupUI()
+        setupUI(contentRect: contentRect)
         checkSavedPassword()
     }
 
-    private func setupUI() {
+    private func setupUI(contentRect: NSRect) {
         let contentView = NSView(frame: contentRect)
         contentView.wantsLayer = true
         contentView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
@@ -102,10 +104,12 @@ final class JoinPanel: NSPanel {
         let wifiIcon = NSImageView()
         let signalLevel = network.signalLevel
         if #available(macOS 14.0, *) {
-            wifiIcon.image = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 36, weight: .light))?
-                .withVariableValue(signalLevel)
+            // macOS 14+: variableValue for dynamic Wi-Fi symbol
+            let baseImage = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 36, weight: .light))
+            wifiIcon.image = baseImage?.withVariableValue(signalLevel)
         } else {
+            // macOS 13.7+: static symbol
             wifiIcon.image = NSImage(systemSymbolName: "wifi", accessibilityDescription: nil)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 36, weight: .light))
         }
@@ -145,12 +149,8 @@ final class JoinPanel: NSPanel {
         passwordLabel.setContentHuggingPriority(.required, for: .horizontal)
         passwordStack.addArrangedSubview(passwordLabel)
 
-        passwordField = NSSecureTextField()
-        passwordField.placeholderString = "Enter WPA2 passphrase (8-63 chars)"
-        passwordField.font = .systemFont(ofSize: 13)
-        passwordField.focusRingType = .exterior
-        passwordField.translatesAutoresizingMaskIntoConstraints = false
-        passwordField.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+        // Start with secure field
+        passwordField = makeSecureField()
         passwordStack.addArrangedSubview(passwordField)
 
         showPasswordButton = NSButton(title: "Show", target: self, action: #selector(toggleShowPassword))
@@ -221,9 +221,7 @@ final class JoinPanel: NSPanel {
         joinButton.bezelStyle = .texturedRounded
         joinButton.controlSize = .regular
         joinButton.keyEquivalent = "\r" // Return
-        if #available(macOS 14.0, *) {
-            joinButton.controlTint = .blueControlTint
-        }
+        // Use default button style on macOS 13.7+; accent via bezelStyle is enough
         joinButton.isEnabled = false
         buttonStack.addArrangedSubview(joinButton)
 
@@ -236,6 +234,26 @@ final class JoinPanel: NSPanel {
                                                selector: #selector(passwordChanged),
                                                name: NSText.didChangeNotification,
                                                object: passwordField)
+    }
+
+    private func makeSecureField() -> NSSecureTextField {
+        let field = NSSecureTextField()
+        field.placeholderString = "Enter WPA2 passphrase (8-63 chars)"
+        field.font = .systemFont(ofSize: 13)
+        field.focusRingType = .exterior
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+        return field
+    }
+
+    private func makePlainField() -> NSTextField {
+        let field = NSTextField()
+        field.placeholderString = "Enter WPA2 passphrase (8-63 chars)"
+        field.font = .systemFont(ofSize: 13)
+        field.focusRingType = .exterior
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+        return field
     }
 
     private func makePhyBadge() -> NSView {
@@ -325,46 +343,44 @@ final class JoinPanel: NSPanel {
     }
 
     @objc private func toggleShowPassword() {
-        if passwordField is NSSecureTextField {
-            let plainField = NSTextField()
-            plainField.stringValue = passwordField.stringValue
-            plainField.placeholderString = passwordField.placeholderString
-            plainField.font = passwordField.font
-            plainField.focusRingType = passwordField.focusRingType
-            plainField.translatesAutoresizingMaskIntoConstraints = false
-            plainField.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
-            plainField.delegate = passwordField.delegate
+        let currentValue = passwordField.stringValue
+        let currentPlaceholder = passwordField.placeholderString ?? ""
+        let currentFont = passwordField.font
+        let currentFocusRing = passwordField.focusRingType
 
-            // Replace in the view hierarchy
-            if let parent = passwordField.superview as? NSStackView,
-               let index = parent.arrangedSubviews.firstIndex(of: passwordField) {
-                parent.removeArrangedSubview(passwordField)
-                parent.insertArrangedSubview(plainField, at: index)
+        if let parent = passwordField.superview as? NSStackView,
+           let index = parent.arrangedSubviews.firstIndex(of: passwordField) {
+            parent.removeArrangedSubview(passwordField)
+
+            if isSecureField {
+                // Switch to plain text field
+                let plainField = makePlainField()
+                plainField.stringValue = currentValue
+                plainField.placeholderString = currentPlaceholder
+                plainField.font = currentFont
+                plainField.focusRingType = currentFocusRing
                 passwordField = plainField
                 showPasswordButton.title = "Hide"
-            }
-        } else {
-            let secureField = NSSecureTextField()
-            secureField.stringValue = passwordField.stringValue
-            secureField.placeholderString = passwordField.placeholderString
-            secureField.font = passwordField.font
-            secureField.focusRingType = passwordField.focusRingType
-            secureField.translatesAutoresizingMaskIntoConstraints = false
-            secureField.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
-
-            if let parent = passwordField.superview as? NSStackView,
-               let index = parent.arrangedSubviews.firstIndex(of: passwordField) {
-                parent.removeArrangedSubview(passwordField)
-                parent.insertArrangedSubview(secureField, at: index)
+                isSecureField = false
+                parent.insertArrangedSubview(plainField, at: index)
+            } else {
+                // Switch to secure field
+                let secureField = makeSecureField()
+                secureField.stringValue = currentValue
+                secureField.placeholderString = currentPlaceholder
+                secureField.font = currentFont
+                secureField.focusRingType = currentFocusRing
                 passwordField = secureField
                 showPasswordButton.title = "Show"
+                isSecureField = true
+                parent.insertArrangedSubview(secureField, at: index)
             }
         }
 
-        // Re-add observer
+        // Re-add observer to new field
         NotificationCenter.default.removeObserver(self, name: NSText.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self,
-                                               selector: #objc(passwordChanged),
+                                               selector: #selector(passwordChanged),
                                                name: NSText.didChangeNotification,
                                                object: passwordField)
         passwordChanged()
