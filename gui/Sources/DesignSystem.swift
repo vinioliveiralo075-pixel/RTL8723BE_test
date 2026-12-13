@@ -17,13 +17,16 @@ extension View {
             self.onChange(of: value) { newValue in action(newValue) }
         }
     }
+}
 
-    /// Applies a modifier only on macOS 14.0+ (Sonoma), otherwise returns the view unchanged.
-    /// Useful for macOS 14+ APIs like .symbolEffect that don't exist on macOS 13 (Ventura).
+/// Image extension for macOS 14+ symbol effects with macOS 13 fallback.
+extension Image {
+    /// Applies the variableColor.iterative symbol effect when scanning/connecting (macOS 14+ only).
+    /// On macOS 13, returns the image unchanged.
     @ViewBuilder
-    func ifAvailable(macOS version: Float, transform: @escaping (Self) -> some View) -> some View {
+    func scanningSymbolEffect(isActive: Bool) -> some View {
         if #available(macOS 14.0, *) {
-            transform(self)
+            self.symbolEffect(.variableColor.iterative, isActive: isActive)
         } else {
             self
         }

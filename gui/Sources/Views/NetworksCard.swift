@@ -84,10 +84,7 @@ struct NetworksCard: View {
             Image(systemName: model.isScanning ? "antenna.radiowaves.left.and.right" : "wifi.exclamationmark")
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(.secondary)
-                // .symbolEffect(.variableColor.iterative, isActive: ...) is macOS 14+ only
-                .ifAvailable(macOS 14.0) { view in
-                    view.symbolEffect(.variableColor.iterative, isActive: model.isScanning)
-                }
+                .scanningSymbolEffect(isActive: model.isScanning)
             Text(model.isScanning ? "Scanning…" : "No networks yet")
                 .font(.title3.weight(.semibold))
             Text("The first scan also picks the antenna that hears best (about 3 seconds).")

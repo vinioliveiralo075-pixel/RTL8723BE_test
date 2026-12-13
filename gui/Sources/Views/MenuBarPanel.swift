@@ -36,10 +36,7 @@ struct MenuBarPanel: View {
                         .foregroundStyle(Design.accent(for: model.phase))
                         .symbolRenderingMode(.hierarchical)
                         .frame(width: 22)
-                        // .symbolEffect(.variableColor.iterative, isActive: ...) is macOS 14+ only
-                        .ifAvailable(macOS 14.0) { view in
-                            view.symbolEffect(.variableColor.iterative, isActive: model.phase == .scanning || model.phase == .connecting)
-                        }
+                        .scanningSymbolEffect(isActive: model.phase == .scanning || model.phase == .connecting)
                 }
                 Text(model.phase == .connected ? model.ssid : model.phase.label)
                     .font(.headline)
