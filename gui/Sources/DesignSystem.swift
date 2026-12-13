@@ -17,12 +17,9 @@ extension View {
             self.onChange(of: value) { newValue in action(newValue) }
         }
     }
-}
 
-/// Image extension for macOS 14+ symbol effects with macOS 13 fallback.
-extension Image {
     /// Applies the variableColor.iterative symbol effect when scanning/connecting (macOS 14+ only).
-    /// On macOS 13, returns the image unchanged.
+    /// On macOS 13, returns the view unchanged. Defined on View so it works after font/foregroundStyle modifiers.
     @ViewBuilder
     func scanningSymbolEffect(isActive: Bool) -> some View {
         if #available(macOS 14.0, *) {
