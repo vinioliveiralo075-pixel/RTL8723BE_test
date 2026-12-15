@@ -50,5 +50,9 @@ test: $(TARGET)
 	$(RUN_CMD)
 
 clean:
-	$(RM) $(subst /,\,$(OBJS)) $(subst /,\,$(TARGET)) 2>nul || true
-	$(RM) empirical_challenge_m1_1 empirical_challenge_m1_1.exe empirical_challenge_m1_2 empirical_challenge_m1_2.exe 2>nul || true
+ifeq ($(OS),Windows_NT)
+	-$(RM) $(subst /,\,$(OBJS)) $(subst /,\,$(TARGET))
+	-$(RM) empirical_challenge_m1_1 empirical_challenge_m1_1.exe empirical_challenge_m1_2 empirical_challenge_m1_2.exe
+else
+	-$(RM) -f $(OBJS) $(TARGET) empirical_challenge_m1_1 empirical_challenge_m1_1.exe empirical_challenge_m1_2 empirical_challenge_m1_2.exe
+endif

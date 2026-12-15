@@ -11,9 +11,9 @@ struct RTL8723BEWiFiApp: App {
     var body: some Scene {
         Window("RTL8723BE Wi-Fi", id: "main") {
             ContentView(model: model)
-                .frame(minWidth: Design.Window.minWidth, minHeight: Design.Window.minHeight)
+                .frame(minWidth: 520, minHeight: 380)
         }
-        .defaultSize(width: Design.Window.defaultWidth, height: Design.Window.defaultHeight)
+        .defaultSize(width: 680, height: 460)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About RTL8723BE Wi-Fi") { Vendor.showAboutPanel() }
@@ -24,60 +24,5 @@ struct RTL8723BEWiFiApp: App {
                     .disabled(!model.driverLoaded || model.isScanning)
             }
         }
-
-        MenuBarExtra {
-            MenuBarPanel(model: model)
-        } label: {
-            // Dynamic variable-value Wi-Fi icon for menu bar (matches connected state)
-            // variableValue is macOS 14+ only; fallback to static symbols on macOS 13
-            if model.phase == .connected {
-                if #available(macOS 14.0, *) {
-                    Image(systemName: "wifi", variableValue: signalLevelForMenuBar(model.rssi))
-                        .foregroundStyle(Design.accent(for: model.phase))
-                        .symbolRenderingMode(.hierarchical)
-                } else {
-                    Image(systemName: staticWifiSymbol(for: model.rssi))
-                        .foregroundStyle(Design.accent(for: model.phase))
-                        .symbolRenderingMode(.hierarchical)
-                }
-            } else {
-                Image(systemName: Design.statusSymbol(for: model.phase))
-                    .foregroundStyle(Design.accent(for: model.phase))
-                    .symbolRenderingMode(.hierarchical)
-                    .scanningSymbolEffect(isActive: model.phase == .scanning || model.phase == .connecting)
-            }
-        }
-        .menuBarExtraStyle(.window)
     }
-}
-
-/// Signal level for the menu bar icon (0.0 to 1.0) based on RSSI.
-private func signalLevelForMenuBar(_ rssi: Int) -> Double {
-    switch rssi {
-    case (-55)...: return 1.0
-    case (-67)...: return 0.7
-    case (-78)...: return 0.4
-    default: return 0.15
-    }
-}
-
-/// Static Wi-Fi symbol fallback for macOS 13 (no variableValue support)
-private func staticWifiSymbol(for rssi: Int) -> String {
-    switch rssi {
-    case (-55)...: return "wifi"
-    case (-67)...: return "wifi.exclamationmark"
-    case (-78)...: return "wifi.slash"
-    default: return "wifi.slash"
-    }
-}
-
-/// Brings the main window forward (also used from the menu bar panel).
-@MainActor
-func presentMainWindow(_ openWindow: OpenWindowAction) {
-    if #available(macOS 14.0, *) {
-        NSApp.activate()
-    } else {
-        NSApp.activate(ignoringOtherApps: true)
-    }
-    openWindow(id: "main")
 }
