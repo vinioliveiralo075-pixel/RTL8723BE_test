@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <IOKit/IOKitLib.h>
 #include "../src/RTL8723BE_ipc.h"
@@ -99,18 +100,51 @@ static int cmdScan(io_connect_t conn) {
                bssidStr,
                ap.channel,
                ap.rssi,
-               ap.is_wpa2 ? "WPA2-PSK" : "OPEN");
+               ap.security_type == SECURITY_TYPE_OPEN ? "OPEN" :
+               ap.security_type == SECURITY_TYPE_WEP ? "WEP" :
+               ap.security_type == SECURITY_TYPE_WPA_PSK ? "WPA-PSK" :
+               ap.security_type == SECURITY_TYPE_WPA2_PSK ? "WPA2-PSK" :
+               ap.security_type == SECURITY_TYPE_WPA_PSK_MIXED ? "WPA2-MIXED" :
+               ap.security_type == SECURITY_TYPE_WPA3_SAE ? "WPA3-SAE" :
+               ap.security_type == SECURITY_TYPE_OWE ? "OWE" :
+               ap.security_type == SECURITY_TYPE_ENTERPRISE ? "ENTERPRISE" :
+               ap.security_type == SECURITY_TYPE_UNKNOWN ? "UNKNOWN" : "OPEN");
     }
     printf("\nTotal discovered APs: %u\n", res.count);
     return 0;
 }
 
-static int cmdConnect(io_connect_t conn, const char *ssid, const char *passphrase, const char *bssidOpt) {
+// Parse security type string to SECURITY_TYPE_* enum value.
+// Returns -2 if not recognized, -1 if not specified (auto-detect),
+// or the 0..255 SECURITY_TYPE_* value otherwise ("unknown" is a valid choice).
+static int parseSecurityType(const char *str) {
+    if (!str || !str[0]) return -1; // Sentinel for "not specified" -> use auto-detect
+    // Simple case-insensitive comparison
+    if (strcasecmp(str, "open") == 0) return SECURITY_TYPE_OPEN;
+    if (strcasecmp(str, "wep") == 0) return SECURITY_TYPE_WEP;
+    if (strcasecmp(str, "wpa") == 0) return SECURITY_TYPE_WPA_PSK;
+    if (strcasecmp(str, "wpa2") == 0) return SECURITY_TYPE_WPA2_PSK;
+    if (strcasecmp(str, "wpa2-mixed") == 0 || strcasecmp(str, "wpa_mixed") == 0) return SECURITY_TYPE_WPA_PSK_MIXED;
+    if (strcasecmp(str, "wpa3") == 0 || strcasecmp(str, "wpa3-sae") == 0) return SECURITY_TYPE_WPA3_SAE;
+    if (strcasecmp(str, "owe") == 0) return SECURITY_TYPE_OWE;
+    if (strcasecmp(str, "enterprise") == 0 || strcasecmp(str, "wpa2-enterprise") == 0) return SECURITY_TYPE_ENTERPRISE;
+    if (strcasecmp(str, "unknown") == 0) return SECURITY_TYPE_UNKNOWN;
+    return -2; // Invalid
+}
+
+static int cmdConnect(io_connect_t conn, const char *ssid, const char *passphrase, const char *bssidOpt, int securityType) {
     RTL8723BEConnectParams params;
     memset(&params, 0, sizeof(params));
     strncpy(params.ssid, ssid, RTL8723BE_MAX_SSID_LEN);
     if (passphrase) {
         strncpy(params.passphrase, passphrase, RTL8723BE_MAX_PASSPHRASE_LEN);
+    }
+    // Validate and set security type
+    if (securityType < 0) {
+        // Not specified -> auto-detect based on passphrase
+        params.security_type = (passphrase && passphrase[0] != '\0') ? SECURITY_TYPE_WPA2_PSK : SECURITY_TYPE_OPEN;
+    } else {
+        params.security_type = (uint8_t)securityType;
     }
     if (bssidOpt) {
         unsigned int b[6] = {0};
@@ -135,7 +169,20 @@ static int cmdConnect(io_connect_t conn, const char *ssid, const char *passphras
         }
         memcpy(params.bssid, res.aps[best].bssid, 6);
     }
-    printf("[*] Connecting to SSID '%s' via WPA2-PSK / 802.11 state machine...\n", params.ssid);
+    // Map security type to human-readable string
+    const char *securityMode = "unknown";
+    switch (params.security_type) {
+        case SECURITY_TYPE_OPEN:         securityMode = "open"; break;
+        case SECURITY_TYPE_WEP:          securityMode = "WEP"; break;
+        case SECURITY_TYPE_WPA_PSK:      securityMode = "WPA-PSK (TKIP)"; break;
+        case SECURITY_TYPE_WPA2_PSK:     securityMode = "WPA2-PSK (CCMP)"; break;
+        case SECURITY_TYPE_WPA_PSK_MIXED:securityMode = "WPA/WPA2 mixed"; break;
+        case SECURITY_TYPE_WPA3_SAE:     securityMode = "WPA3-SAE"; break;
+        case SECURITY_TYPE_OWE:          securityMode = "OWE"; break;
+        case SECURITY_TYPE_ENTERPRISE:     securityMode = "WPA2-Enterprise"; break;
+        case SECURITY_TYPE_UNKNOWN:      securityMode = "unknown"; break;
+    }
+    printf("[*] Connecting to SSID '%s' via %s / 802.11 state machine...\n", params.ssid, securityMode);
     kern_return_t kr = IOConnectCallStructMethod(conn, kMethodConnect, &params, sizeof(params), nullptr, nullptr);
     if (kr != KERN_SUCCESS) {
         fprintf(stderr, "[!] kMethodConnect failed (0x%08x)\n", kr);
@@ -278,7 +325,8 @@ static void printUsage(const char *prog) {
     printf("Commands:\n");
     printf("  status                           Display RTL8723BE hardware, MAC, channel, RSSI & counters\n");
     printf("  scan                             Trigger 2.4 GHz scan (Ch 1-13) and list discovered APs\n");
-    printf("  connect <SSID> [PSK] [BSSID]     Authenticate, associate, and run WPA2 4-way handshake\n");
+    printf("  connect <SSID> [PSK] [BSSID] [sec] Connect (OPEN if no PSK, WPA2-PSK if PSK provided)\n");
+    printf("                                   sec = open|wep|wpa|wpa2|wpa2-mixed|wpa3|owe|enterprise|unknown\n");
     printf("  disconnect                       Deauthenticate and tear down active association\n");
     printf("  antenna <1|2>                    Select Wi-Fi RF path (1=Main/S1, 2=Aux/S0 — HP single-antenna fix)\n");
     printf("  diag                             Driver/hardware diagnostics (init stage, RX counters, key registers)\n");
@@ -308,10 +356,23 @@ int main(int argc, char **argv) {
         rc = cmdScan(conn);
     } else if (strcmp(argv[1], "connect") == 0) {
         if (argc < 3) {
-            fprintf(stderr, "Error: 'connect' requires <SSID> [passphrase] [bssid]\n");
+            fprintf(stderr, "Error: 'connect' requires <SSID> [passphrase] [bssid] [security_type]\n");
+            fprintf(stderr, "Use '--help' for usage details.\n");
             rc = 1;
         } else {
-            rc = cmdConnect(conn, argv[2], argc >= 4 ? argv[3] : "", argc >= 5 ? argv[4] : nullptr);
+            int securityType = -1; // Sentinel for auto-detect
+            if (argc >= 6) {
+                securityType = parseSecurityType(argv[5]);
+                if (securityType == -2) {
+                    fprintf(stderr, "Error: Unknown security type '%s'\n", argv[5]);
+                    fprintf(stderr, "Valid types: open, wep, wpa, wpa2, wpa2-mixed, wpa3, owe, enterprise, unknown\n");
+                    rc = 1;
+                } else {
+                    rc = cmdConnect(conn, argv[2], argc >= 4 ? argv[3] : "", argc >= 5 ? argv[4] : nullptr, securityType);
+                }
+            } else {
+                rc = cmdConnect(conn, argv[2], argc >= 4 ? argv[3] : "", argc >= 5 ? argv[4] : nullptr, -1);
+            }
         }
     } else if (strcmp(argv[1], "disconnect") == 0) {
         rc = cmdDisconnect(conn);
