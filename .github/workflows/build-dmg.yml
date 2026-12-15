@@ -7,10 +7,18 @@ on:
 
 jobs:
   build-dmg:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify Xcode and macOS SDK
+        shell: bash
+        run: |
+          xcode-select -p
+          SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+          echo "Using macOS SDK: $SDK_PATH"
+          xcodebuild -showsdks
 
       - name: Build kext and create DMG
         shell: bash
