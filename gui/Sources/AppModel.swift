@@ -20,6 +20,34 @@ enum LinkPhase: Equatable {
     }
 }
 
+/// PHY mode for 802.11 physical layer types
+enum PhyMode: Int {
+    case unknown = 0
+    case cck = 1     // 802.11b (CCK/DSSS)
+    case ofdm = 2    // 802.11g (OFDM)
+    case ht20 = 3    // 802.11n HT 20MHz
+
+    /// Human-readable label for display
+    var fullLabel: String {
+        switch self {
+        case .cck: return "802.11b"
+        case .ofdm: return "802.11g"
+        case .ht20: return "802.11n HT20"
+        case .unknown: return "Unknown"
+        }
+    }
+
+    /// Badge text showing PHY mode
+    var badgeText: String {
+        switch self {
+        case .cck: return "802.11b"
+        case .ofdm: return "802.11g"
+        case .ht20: return "HT20"
+        case .unknown: return "??"
+        }
+    }
+}
+
 struct WiFiNetwork: Identifiable, Hashable {
     var id: String { bssid }
     let ssid: String
@@ -27,9 +55,89 @@ struct WiFiNetwork: Identifiable, Hashable {
     let bssidBytes: [UInt8]
     let channel: Int
     let rssi: Int
-    let secured: Bool
+    let securityType: SecurityType
+    let phyMode: PhyMode
+
+    enum SecurityType: Int {
+        case open = 0
+        case wep = 1
+        case wpaPsk = 2
+        case wpa2Psk = 3
+        case wpaMixed = 4
+        case wpa3Sae = 5
+        case owe = 6
+        case enterprise = 7
+        case unknown = 255
+
+        var label: String {
+            switch self {
+            case .open: return "OPEN"
+            case .wep: return "WEP"
+            case .wpaPsk: return "WPA-PSK"
+            case .wpa2Psk: return "WPA2-PSK"
+            case .wpaMixed: return "WPA/WPA2"
+            case .wpa3Sae: return "WPA3-SAE"
+            case .owe: return "OWE"
+            case .enterprise: return "Enterprise"
+            case .unknown: return "Unknown"
+            }
+        }
+
+        var bridgedValue: UInt8 {
+            switch self {
+            case .open: return 0
+            case .wep: return 1
+            case .wpaPsk: return 2
+            case .wpa2Psk: return 3
+            case .wpaMixed: return 4
+            case .wpa3Sae: return 5
+            case .owe: return 6
+            case .enterprise: return 7
+            case .unknown: return 255
+            }
+        }
+    }
+
+    static func securityType(from ap: RTL8723BEDiscoveredAP) -> SecurityType {
+        // Map security_type union value from scan results
+        let secType = ap.security_type
+        switch secType {
+        case SECURITY_TYPE_OPEN: return .open
+        case SECURITY_TYPE_WEP: return .wep
+        case SECURITY_TYPE_WPA_PSK: return .wpaPsk
+        case SECURITY_TYPE_WPA2_PSK: return .wpa2Psk
+        case SECURITY_TYPE_WPA_PSK_MIXED: return .wpaMixed
+        case SECURITY_TYPE_WPA3_SAE: return .wpa3Sae
+        case SECURITY_TYPE_OWE: return .owe
+        case SECURITY_TYPE_ENTERPRISE: return .enterprise
+        default: return .unknown
+        }
+    }
+
+    static func phyMode(from ap: RTL8723BEDiscoveredAP) -> PhyMode {
+        // Map phy_mode value from scan results
+        switch ap.phy_mode {
+        case RTL8723BE_PHY_CCK: return .cck
+        case RTL8723BE_PHY_OFDM: return .ofdm
+        case RTL8723BE_PHY_HT20: return .ht20
+        default: return .unknown
+        }
+    }
+
+    /// Signal level as a value from 0.0 to 1.0 for use with NSImage variable images
+    var signalLevel: Double {
+        // RSSI scale: -100 dBm (0.0) to -30 dBm (1.0)
+        let clampedRssi = max(-30, min(-100, rssi))
+        return Double(clampedRssi + 100) / 70.0
+    }
+
+    /// PHY mode badge text (alias for display compatibility)
+    var phyBadge: String { phyMode.badgeText }
 
     var displayName: String { ssid.isEmpty ? "Hidden network" : ssid }
+
+    /// Whether the network requires a password (any security except OPEN)
+    var requiresPassword: Bool { securityType != .open }
 
     /// Signal strength indicator (1 to 4 bars)
     var signalBars: String {
@@ -173,6 +281,13 @@ final class AppModel: ObservableObject {
     func join(_ network: WiFiNetwork, password: String) async {
         isBusy = true
         defer { isBusy = false }
+
+        // Validate password length for secured networks (8-63 chars)
+        if network.requiresPassword && (password.count < 8 || password.count > 63) {
+            alertMessage = "The password must be 8–63 characters for WPA/WPA2 networks."
+            return
+        }
+
         var params = RTL8723BEConnectParams()
         withUnsafeMutableBytes(of: &params.ssid) { buf in
             let bytes = Array(network.ssid.utf8.prefix(Int(RTL8723BE_MAX_SSID_LEN)))
@@ -184,6 +299,8 @@ final class AppModel: ObservableObject {
         }
         let b = network.bssidBytes
         if b.count == 6 { params.bssid = (b[0], b[1], b[2], b[3], b[4], b[5]) }
+        params.security_type = UInt8(network.securityType.bridgedValue)
+
         let paramsCopy = params
         let rc: Int32 = await Task.detached {
             var conn: io_connect_t = 0
@@ -195,6 +312,8 @@ final class AppModel: ObservableObject {
         guard rc == 0 else {
             alertMessage = rc == Int32(bitPattern: 0xE00002C2)
                 ? "The password must be 8–63 characters."
+                : rc == Int32(bitPattern: 0xE00002C1)
+                ? "Administrator privileges required for this operation."
                 : "The driver refused the request (IOReturn 0x\(String(UInt32(bitPattern: rc), radix: 16)))."
             return
         }
@@ -207,7 +326,19 @@ final class AppModel: ObservableObject {
             if phase == .disconnected { break }
         }
         if phase != .connected {
-            alertMessage = "Could not join \(network.displayName). Check password and range."
+            // Provide security-type-specific error messages
+            switch network.securityType {
+            case .wep:
+                alertMessage = "WEP is not supported. Use WPA2-PSK or an open network."
+            case .wpa3Sae, .owe:
+                alertMessage = "\(network.securityType.label) requires newer driver. Use WPA2-PSK or an open network."
+            case .enterprise:
+                alertMessage = "Enterprise authentication requires configuration not available in this GUI."
+            case .unknown:
+                alertMessage = "Unknown security type. Try an open network or WPA2-PSK."
+            default:
+                alertMessage = "Could not join \(network.displayName). Check password and range."
+            }
         }
     }
 
@@ -232,8 +363,15 @@ final class AppModel: ObservableObject {
                 var ap = aps[i]
                 let ssid = withUnsafeBytes(of: &ap.ssid) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
                 let b = [ap.bssid.0, ap.bssid.1, ap.bssid.2, ap.bssid.3, ap.bssid.4, ap.bssid.5]
-                return WiFiNetwork(ssid: ssid, bssid: Self.mac(ap.bssid), bssidBytes: b,
-                                   channel: Int(ap.channel), rssi: Int(ap.rssi), secured: ap.is_wpa2 != 0)
+                return WiFiNetwork(
+                    ssid: ssid,
+                    bssid: Self.mac(ap.bssid),
+                    bssidBytes: b,
+                    channel: Int(ap.channel),
+                    rssi: Int(ap.rssi),
+                    securityType: WiFiNetwork.securityType(from: ap),
+                    phyMode: WiFiNetwork.phyMode(from: ap)
+                )
             }
             .sorted { $0.rssi > $1.rssi }
         }

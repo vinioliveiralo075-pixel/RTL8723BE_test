@@ -128,7 +128,18 @@ final class JoinPanel: NSPanel {
         titleLabel.textColor = .labelColor
         textStack.addArrangedSubview(titleLabel)
 
-        let detailLabel = NSTextField(labelWithString: "WPA2 Personal  •  Channel \(network.channel)  •  \(network.phyMode.fullLabel)")
+        let securityLabel: String
+        switch network.securityType {
+        case .open:
+            securityLabel = "Open  •  Channel \(network.channel)  •  \(network.phyMode.fullLabel)"
+        case .wpa2Psk:
+            securityLabel = "WPA2-PSK  •  Channel \(network.channel)  •  \(network.phyMode.fullLabel)"
+        case .wpaMixed:
+            securityLabel = "WPA/WPA2  •  Channel \(network.channel)  •  \(network.phyMode.fullLabel)"
+        default:
+            securityLabel = "\(network.securityType.label)  •  Channel \(network.channel)  •  \(network.phyMode.fullLabel)"
+        }
+        let detailLabel = NSTextField(labelWithString: securityLabel)
         detailLabel.font = .systemFont(ofSize: 12)
         detailLabel.textColor = .secondaryLabelColor
         textStack.addArrangedSubview(detailLabel)
@@ -146,13 +157,19 @@ final class JoinPanel: NSPanel {
         passwordStack.alignment = .centerY
         passwordStack.spacing = 8
 
-        let passwordLabel = NSTextField(labelWithString: "Password")
+        let passwordLabel = NSTextField(labelWithString: network.requiresPassword ? "Password" : "Password (optional)")
         passwordLabel.font = .systemFont(ofSize: 13, weight: .medium)
         passwordLabel.setContentHuggingPriority(.required, for: .horizontal)
         passwordStack.addArrangedSubview(passwordLabel)
 
-        // Start with secure field
-        passwordField = makeSecureField()
+        // For open networks, use plain field; for secured, use secure field
+        if network.requiresPassword {
+            // Start with secure field
+            passwordField = makeSecureField()
+        } else {
+            passwordField = makePlainField()
+            passwordField.placeholderString = "Leave empty for open network"
+        }
         passwordStack.addArrangedSubview(passwordField)
 
         showPasswordButton = NSButton(title: "Show", target: self, action: #selector(toggleShowPassword))
@@ -160,6 +177,9 @@ final class JoinPanel: NSPanel {
         showPasswordButton.controlSize = .small
         showPasswordButton.setContentHuggingPriority(.required, for: .horizontal)
         passwordStack.addArrangedSubview(showPasswordButton)
+
+        // Hide password UI for open networks
+        showPasswordButton.isHidden = !network.requiresPassword
 
         stackView.addArrangedSubview(passwordStack)
 
@@ -240,7 +260,7 @@ final class JoinPanel: NSPanel {
 
     private func makeSecureField() -> NSSecureTextField {
         let field = NSSecureTextField()
-        field.placeholderString = "Enter WPA2 passphrase (8-63 chars)"
+        field.placeholderString = "WPA2 passphrase (8-63 chars)"
         field.font = .systemFont(ofSize: 13)
         field.focusRingType = .exterior
         field.translatesAutoresizingMaskIntoConstraints = false
@@ -250,7 +270,7 @@ final class JoinPanel: NSPanel {
 
     private func makePlainField() -> NSTextField {
         let field = NSTextField()
-        field.placeholderString = "Enter WPA2 passphrase (8-63 chars)"
+        field.placeholderString = "Leave empty for open network"
         field.font = .systemFont(ofSize: 13)
         field.focusRingType = .exterior
         field.translatesAutoresizingMaskIntoConstraints = false
@@ -340,8 +360,14 @@ final class JoinPanel: NSPanel {
     }
 
     @objc private func passwordChanged() {
-        let isValid = passwordField.stringValue.count >= 8 && passwordField.stringValue.count <= 63
-        joinButton.isEnabled = isValid
+        if network.requiresPassword {
+            // Secured network: require 8-63 character password
+            let isValid = passwordField.stringValue.count >= 8 && passwordField.stringValue.count <= 63
+            joinButton.isEnabled = isValid
+        } else {
+            // Open network: join allowed (empty password is fine)
+            joinButton.isEnabled = true
+        }
     }
 
     @objc private func toggleShowPassword() {

@@ -5,6 +5,10 @@ SDK_PATH := $(shell xcrun --sdk macosx --show-sdk-path)
 CXX := clang++
 CC := clang
 
+# Optional signing identities (set env vars for signed builds)
+SIGN_IDENTITY ?= -
+SIGN_PKG_IDENTITY ?=
+
 KEXT_CXXFLAGS := -arch x86_64 -mmacosx-version-min=13.7 -mkernel -fno-builtin -fno-common \
                  -fno-exceptions -fno-rtti -nostdinc -std=c++14 -O2 \
                  -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT \
@@ -53,7 +57,8 @@ kext: $(KEXT_OBJS) src/Info.plist
 	@mkdir -p $(KEXT_BUNDLE)/Contents/MacOS
 	$(CXX) $(KEXT_LDFLAGS) $(KEXT_OBJS) -o $(KEXT_BIN)
 	cp src/Info.plist $(KEXT_BUNDLE)/Contents/Info.plist
-	codesign --force --deep --sign - $(KEXT_BUNDLE)
+	@echo "[*] Signing kext with identity: $(SIGN_IDENTITY)"
+	codesign --force --deep --sign "$(SIGN_IDENTITY)" $(KEXT_BUNDLE)
 
 cli: tools/rtl8723be_cli.cpp src/RTL8723BE_ipc.h
 	$(CXX) -arch x86_64 -std=c++17 -O2 -framework IOKit -framework CoreFoundation \

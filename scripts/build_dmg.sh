@@ -61,10 +61,19 @@ find "${APP_BUNDLE}/Contents/Resources/RTL8723BEWiFi.kext" -type f -name "RTL872
 chmod +x "${APP_BUNDLE}/Contents/Resources/rtl8723be_cli" 2>/dev/null || true
 chmod +x "${APP_BUNDLE}/Contents/Resources/load_test_kext.sh" 2>/dev/null || true
 
-# 9. Ad-hoc sign the .app bundle
-codesign --force --deep --sign - "${APP_BUNDLE}" || { echo "ERROR: codesign failed"; exit 1; }
-codesign --verify --deep --strict "${APP_BUNDLE}" || { echo "ERROR: codesign verify failed"; exit 1; }
-echo "[+] Signed and verified ${APP_BUNDLE}"
+# 9. Sign the .app bundle (optional via SIGN_APP_IDENTITY)
+if [[ -n "${SIGN_APP_IDENTITY:-}" ]]; then
+    echo "[*] Signing app bundle with identity: ${SIGN_APP_IDENTITY}"
+    codesign --force --deep --sign "${SIGN_APP_IDENTITY}" "${APP_BUNDLE}" || { echo "ERROR: codesign failed"; exit 1; }
+    codesign --verify --deep --strict "${APP_BUNDLE}" || { echo "ERROR: codesign verify failed"; exit 1; }
+    echo "[+] Signed and verified ${APP_BUNDLE}"
+else
+    # Fall back to ad-hoc signing if no identity provided
+    echo "[*] Using ad-hoc signing (no SIGN_APP_IDENTITY provided)"
+    codesign --force --deep --sign - "${APP_BUNDLE}" || { echo "ERROR: codesign failed"; exit 1; }
+    codesign --verify --deep --strict "${APP_BUNDLE}" || { echo "ERROR: codesign verify failed"; exit 1; }
+    echo "[+] Signed and verified ${APP_BUNDLE} (ad-hoc)"
+fi
 
 # 10. Build the installer package (app -> /Applications, CLI -> /usr/local/bin).
 #    The kext stays inside the app and is loaded after login only; it is never installed
@@ -87,17 +96,29 @@ done
 # 10b. Ensure installer scripts are executable
 chmod +x "${PROJECT_DIR}/installer/scripts/preinstall" "${PROJECT_DIR}/installer/scripts/postinstall" 2>/dev/null || true
 
+# 10c. Sign the component package if SIGN_PKG_IDENTITY is set
+SIGN_FLAG=""
+if [[ -n "${SIGN_PKG_IDENTITY:-}" ]]; then
+    echo "[*] Signing component package with identity: ${SIGN_PKG_IDENTITY}"
+    SIGN_FLAG="--sign ${SIGN_PKG_IDENTITY}"
+fi
 pkgbuild --root "${PKG_ROOT}" --component-plist "${PKG_WORK}/component.plist" \
     --scripts "${PROJECT_DIR}/installer/scripts" \
     --identifier com.rtl8723be.macos.wifi.pkg --version "${VERSION}" --install-location / \
-    "${PKG_WORK}/RTL8723BE-component.pkg" || { echo "ERROR: pkgbuild failed"; exit 1; }
+    ${SIGN_FLAG} "${PKG_WORK}/RTL8723BE-component.pkg" || { echo "ERROR: pkgbuild failed"; exit 1; }
 cp "${PROJECT_DIR}/installer/resources/"*.txt "${PKG_WORK}/resources/"
 { cat "${PROJECT_DIR}/LICENSE"; printf '\n\n'; cat "${PROJECT_DIR}/NOTICE.md"; printf '\n\n'; \
   cat "${PROJECT_DIR}/LICENSES/LicenseRef-rtlwifi-firmware.txt"; } > "${PKG_WORK}/resources/License.txt"
 sed "s/__VERSION__/${VERSION}/" "${PROJECT_DIR}/installer/Distribution.xml" > "${PKG_WORK}/Distribution.xml"
 PKG_OUT="${PKG_WORK}/RTL8723BE WiFi ${VERSION}.pkg"
-productbuild --distribution "${PKG_WORK}/Distribution.xml" --resources "${PKG_WORK}/resources" \
-    --package-path "${PKG_WORK}" "${PKG_OUT}" || { echo "ERROR: productbuild failed"; exit 1; }
+# 10d. Sign the installer package if SIGN_PKG_IDENTITY is set
+if [[ -n "${SIGN_PKG_IDENTITY:-}" ]]; then
+    productbuild --distribution "${PKG_WORK}/Distribution.xml" --resources "${PKG_WORK}/resources" \
+        --package-path "${PKG_WORK}" --sign "${SIGN_PKG_IDENTITY}" "${PKG_OUT}" || { echo "ERROR: productbuild failed"; exit 1; }
+else
+    productbuild --distribution "${PKG_WORK}/Distribution.xml" --resources "${PKG_WORK}/resources" \
+        --package-path "${PKG_WORK}" "${PKG_OUT}" || { echo "ERROR: productbuild failed"; exit 1; }
+fi
 pkgutil --check-signature "${PKG_OUT}" >/dev/null 2>&1 || true
 echo "[+] Installer package: ${PKG_OUT}"
 
