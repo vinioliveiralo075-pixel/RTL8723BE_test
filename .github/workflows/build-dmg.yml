@@ -1,7 +1,11 @@
-﻿name: Build RTL8723BE Kext and DMG
+name: Build RTL8723BE Kext and DMG (macOS 13)
 
 on:
   workflow_dispatch:
+
+env:
+  DEPLOYMENT_TARGET: "13.0"
+  KEXT_ARCH: "x86_64"
 
 jobs:
   build-dmg:
@@ -9,6 +13,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Verify Xcode and macOS SDK
         shell: bash
@@ -21,17 +27,35 @@ jobs:
       - name: Build kext and create DMG
         shell: bash
         run: |
+          set -euo pipefail
+          mkdir -p dist
+
           if [ -f "./scripts/build_dmg.sh" ]; then
             chmod +x ./scripts/build_dmg.sh
-            ./scripts/build_dmg.sh
+            MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" ARCHS="$KEXT_ARCH" ./scripts/build_dmg.sh
+          elif [ -f "./Makefile" ]; then
+            make ARCHS="$KEXT_ARCH" MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET"
+            if grep -qE '^dmg:' ./Makefile; then
+              make dmg
+            fi
           else
-            make
-            make dmg
+            xcodebuild \
+              -configuration Release \
+              -arch "$KEXT_ARCH" \
+              MACOSX_DEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
+              ONLY_ACTIVE_ARCH=NO \
+              -derivedDataPath build
+          fi
+
+          if ! ls ./*.dmg >/dev/null 2>&1; then
+            find . -name "*.kext" -maxdepth 5 -exec cp -R {} dist/ \;
+            test -n "$(ls -A dist/)"
+            hdiutil create -volname "RTL8723BE-macOS13" -srcfolder dist -ov -format UDZO "RTL8723BE-macOS13.dmg"
           fi
 
       - name: Upload DMG artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: RTL8723BE-Ventura-Sonoma-DMG
+          name: RTL8723BE-macOS13-Ventura-DMG
           path: "**/*.dmg"
-          if-no-files-found: warn
+          if-no-files-found: error
