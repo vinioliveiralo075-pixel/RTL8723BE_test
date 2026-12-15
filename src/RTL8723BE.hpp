@@ -23,6 +23,7 @@
 
 #include "RTL8723BE_hw.hpp"
 #include "RTL8723BE_ipc.h"
+#include "RTL8723BE_tables.hpp"
 
 #define RTL8723BE_TX_DESC_COUNT  16
 #define RTL8723BE_RX_DESC_COUNT  32
@@ -44,6 +45,40 @@ struct RTLPwrCmd {
     uint8_t  cmd;   // 1 = write, 2 = poll, 3 = delay
     uint8_t  mask;
     uint8_t  value;
+};
+
+// Rate table indices (matches sRateTable order)
+enum {
+    RATE_1M = 0,
+    RATE_2M = 1,
+    RATE_5_5M = 2,
+    RATE_11M = 3,
+    RATE_6M = 4,
+    RATE_9M = 5,
+    RATE_12M = 6,
+    RATE_18M = 7,
+    RATE_24M = 8,
+    RATE_36M = 9,
+    RATE_48M = 10,
+    RATE_54M = 11,
+    RATE_HT_MCS0 = 12,
+    RATE_HT_MCS1 = 13,
+    RATE_HT_MCS2 = 14,
+    RATE_HT_MCS3 = 15,
+    RATE_HT_MCS4 = 16,
+    RATE_HT_MCS5 = 17,
+    RATE_HT_MCS6 = 18,
+    RATE_HT_MCS7 = 19,
+    NUM_RATES = 20
+};
+
+// Rate control entry: hardware rate code, bitrate (500kbps units), PHY mode, rate index, RSSI threshold
+struct RateInfo {
+    uint8_t hwRate;      // Hardware TX rate code
+    uint16_t bitrate;   // Bitrate in 500kbps units (e.g. 2 = 1Mbps, 108 = 54Mbps)
+    uint8_t phyMode;    // 0 = unknown, 1 = CCK, 2 = OFDM, 3 = HT
+    uint8_t rateIdx;    // Index into sRateTable
+    int8_t rssiThresh;  // RSSI threshold in dBm for rate selection
 };
 
 class RTL8723BE : public IOEthernetController {
@@ -114,6 +149,11 @@ private:
     uint8_t readEfuseByte(uint16_t addr);
     bool downloadFirmware(const uint8_t *fwBuf, size_t fwLen);
     void firmwareSelfReset();
+
+    // Calibration routines
+    void lcCalibrate();
+    void iqkOneShot(uint32_t agcRsp);
+    void iqkTones(uint32_t txToneA, uint32_t rxToneA, uint32_t txPiA, uint32_t rxPiA);
     bool configTable(const uint32_t *table, size_t len, int kind);
     bool checkCondition(uint32_t cond1, uint32_t cond2);
     bool phyMacConfig();
@@ -196,6 +236,7 @@ private:
     uint8_t                        fCurrentChannel;
     uint8_t                        fAntNum;        // 1 or 2
     uint8_t                        fActiveAntenna; // 1 = Main (S1), 2 = Aux (S0)
+    bool                           fAntennaForced;
     bool                           fOemHP;
 
     // DMA Descriptors & Buffers
@@ -236,6 +277,12 @@ private:
     bool                           fScanActive;
     uint8_t                        fScanCurrentChannel;
     uint8_t                        fHomeChannel;
+
+    // Scan/Connect state for 802.11 protocol
+    bool                           fScanRetriedOtherAntenna;
+    bool                           fAntennaCalibrated;
+    uint32_t                       fPassMgmtStart;
+    uint32_t                       fPass1Score;
 
     // Scratch buffers
     uint8_t                        fTxFrame[2048];
