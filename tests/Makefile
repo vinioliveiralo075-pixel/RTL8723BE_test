@@ -31,6 +31,7 @@ SRCS = \
     tier2_boundaries/test_boundaries.cpp \
     tier3_pairwise/test_pairwise.cpp \
     tier4_workloads/test_workloads.cpp \
+    tier5_ipc/test_ipc_edge_cases.cpp \
     test_runner.cpp
 
 OBJS = $(SRCS:.cpp=.o)

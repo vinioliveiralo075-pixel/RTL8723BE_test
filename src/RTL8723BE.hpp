@@ -70,6 +70,8 @@ public:
 
     // UserClient Control APIs (minimal: scan, connect, disconnect, status)
     IOReturn startScan();
+    bool isScanActive() const { return fScanActive; }
+    void abortScan();
     IOReturn getScanResults(RTL8723BEScanResults *outResults);
     IOReturn connect(const RTL8723BEConnectParams *params);
     IOReturn disconnect();
@@ -213,6 +215,7 @@ private:
     uint8_t                        fMyMAC[6];
     uint8_t                        fConnectedBSSID[6];
     char                           fConnectedSSID[RTL8723BE_MAX_SSID_LEN + 1];
+    uint8_t                        fConnectedSecurityType;  // SECURITY_TYPE_* enum
     uint16_t                       fTxSeq;
 
     // Cryptographic Keys & Nonces

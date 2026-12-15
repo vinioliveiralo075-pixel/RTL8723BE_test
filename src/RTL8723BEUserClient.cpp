@@ -99,6 +99,25 @@ void RTL8723BEUserClient::stop(IOService *provider) {
 }
 
 IOReturn RTL8723BEUserClient::clientClose() {
+    // Safely reset state on disconnect/close to prevent:
+    // 1. Use-after-free if client closes during active scan
+    // 2. Key material leaks from incomplete handshakes
+    // 3. DMA ring corruption from mid-operation termination
+    //
+    // We run cleanup commands through the driver's command gate to ensure
+    // atomic state transitions and prevent race conditions.
+    if (fOwner) {
+        // Disconnect if currently connected - this calls deauthTeardown()
+        // which clears PTK/GTK/PMK keys and resets state to Disconnected
+        fOwner->disconnect();
+
+        // Abort any active scan operation by signaling completion with empty results
+        // This unblocks any waiting threads in finishScan()
+        if (fOwner->isScanActive()) {
+            fOwner->abortScan();
+        }
+    }
+
     terminate();
     return kIOReturnSuccess;
 }

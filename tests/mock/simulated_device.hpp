@@ -6,6 +6,7 @@
 #include "mock_pci_mmio.hpp"
 #include "mock_dma.hpp"
 #include "mock_crypto.hpp"
+#include "../../src/RTL8723BE_ipc.h"
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -73,7 +74,8 @@ public:
     const std::vector<DiscoveredAP>& get_scan_results() const { return scan_results_; }
 
     // WPA2-PSK Authentication, Association & 4-Way Handshake
-    bool connect(const std::string& ssid, const std::string& passphrase, const uint8_t target_bssid[6]);
+    bool connect(const std::string& ssid, const std::string& passphrase, const uint8_t target_bssid[6],
+                 RTL8723BESecurityType security_type = SECURITY_TYPE_WPA2_PSK);
     void process_inbound_packet(const uint8_t* frame, size_t len);
 
     // Data Path Translation (Ethernet II <-> 802.11 CCMP)
@@ -90,6 +92,7 @@ public:
 
     // Handshake Key Material Inspection (for tests)
     const uint8_t* get_pmk() const { return pmk_; }
+    const uint8_t* get_ptk() const { return ptk_; }
     const uint8_t* get_kck() const { return ptk_; }
     const uint8_t* get_kek() const { return ptk_ + 16; }
     const uint8_t* get_tk() const { return ptk_ + 32; }
@@ -113,6 +116,7 @@ private:
     uint8_t connected_bssid_[6]{0};
     std::string connected_ssid_;
     std::string passphrase_;
+    RTL8723BESecurityType connected_security_type_{SECURITY_TYPE_OPEN};
 
     // DMA Ring Info (per hardware queue)
     uint64_t tx_ring_bases_[8]{0};

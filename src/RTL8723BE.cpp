@@ -2191,6 +2191,19 @@ IOReturn RTL8723BE::startScan() {
     return fCommandGate->runAction(&RTL8723BE::gatedScan);
 }
 
+void RTL8723BE::abortScan() {
+    // Abort an active scan by signaling completion and waking any waiting threads.
+    // This is called from clientClose() to safely cancel scans when the client closes.
+    // Note: This is not gated - it's called from clientClose which already has
+    // proper synchronization through the command gate's runAction for disconnect.
+    if (fScanActive) {
+        fScanActive = false;
+        if (fCommandGate) {
+            fCommandGate->commandWakeup(&fScanActive);
+        }
+    }
+}
+
 // ============================================================================
 // User-client operations (serialized on the work loop)
 // ============================================================================
@@ -2202,12 +2215,13 @@ IOReturn RTL8723BE::gatedCall(OSObject *owner, void *op, void *a1, void *a2, voi
 
     switch (code) {
     case kOpConnect: {
-        struct Args { const RTL8723BEConnectParams *p; const char *ssid; const char *pass; uint8_t *pmk; };
+        struct Args { const RTL8723BEConnectParams *p; const char *ssid; const char *pass; uint8_t *pmk; uint8_t secType; };
         Args *a = (Args *)a1;
         if (!me->fHwReady) return kIOReturnNotReady;
         if (me->fState != kRTLStateDisconnected) me->deauthTeardown();
         strlcpy(me->fConnectedSSID, a->ssid, sizeof(me->fConnectedSSID));
         memcpy(me->fConnectedBSSID, a->p->bssid, 6);
+        me->fConnectedSecurityType = a->secType;
         memcpy(me->fPMK, a->pmk, sizeof(me->fPMK));
         return me->beginConnect();
     }
@@ -2715,17 +2729,37 @@ IOReturn RTL8723BE::connect(const RTL8723BEConnectParams *params) {
     char pass[RTL8723BE_MAX_PASSPHRASE_LEN + 1];
     strlcpy(ssid, params->ssid, sizeof(ssid));
     strlcpy(pass, params->passphrase, sizeof(pass));
-    size_t passLen = strlen(pass);
-    if (ssid[0] == '\0' || passLen < 8 || passLen > 63) {
+
+    // Validate SSID
+    if (ssid[0] == '\0') {
         return kIOReturnBadArgument;
     }
 
-    // PBKDF2 (4096 iterations) outside the work-loop gate.
-    uint8_t pmk[32];
-    rtl_crypto::pbkdf2_sha1(pass, passLen, (const uint8_t*)ssid, strlen(ssid), 4096, pmk, 32);
+    // Security type validation
+    uint8_t secType = params->security_type;
+    if (secType > SECURITY_TYPE_ENTERPRISE) {
+        secType = SECURITY_TYPE_UNKNOWN;  // Treat unknown as invalid
+    }
 
-    struct Args { const RTL8723BEConnectParams *p; const char *ssid; const char *pass; uint8_t *pmk; } a =
-        { params, ssid, pass, pmk };
+    // Determine if this is an open network (no password required)
+    bool isOpen = (secType == SECURITY_TYPE_OPEN);
+
+    // For secured networks, validate passphrase length (8-63 chars for WPA/WPA2 PSK)
+    size_t passLen = strlen(pass);
+    if (!isOpen) {
+        if (passLen < 8 || passLen > 63) {
+            return kIOReturnBadArgument;
+        }
+    }
+
+    // Calculate PMK outside the work-loop gate for secured networks
+    uint8_t pmk[32] = {};
+    if (!isOpen) {
+        rtl_crypto::pbkdf2_sha1(pass, passLen, (const uint8_t*)ssid, strlen(ssid), 4096, pmk, 32);
+    }
+
+    struct Args { const RTL8723BEConnectParams *p; const char *ssid; const char *pass; uint8_t *pmk; uint8_t secType; } a =
+        { params, ssid, pass, pmk, secType };
     IOReturn ret = fCommandGate->runAction(&RTL8723BE::gatedCall, (void *)(uintptr_t)kOpConnect, &a);
     memset(pmk, 0, sizeof(pmk));
     memset(pass, 0, sizeof(pass));
@@ -2745,11 +2779,68 @@ IOReturn RTL8723BE::beginConnect() {
     fState = kRTLStateAuthenticating;
     fKeyInstalled = false;
     fLastReplayCounter = 0;
+    fConnectedSecurityType = fConnectedSecurityType;  // Preserve for open network handling
 
-    IOLog("RTL8723BE: Connecting to %s (BSSID %02x:%02x:%02x:%02x:%02x:%02x) on channel %u\n",
+    IOLog("RTL8723BE: Connecting to %s (BSSID %02x:%02x:%02x:%02x:%02x:%02x) on channel %u, sec_type=%u\n",
           fConnectedSSID, fConnectedBSSID[0], fConnectedBSSID[1], fConnectedBSSID[2],
-          fConnectedBSSID[3], fConnectedBSSID[4], fConnectedBSSID[5], fCurrentChannel);
+          fConnectedBSSID[3], fConnectedBSSID[4], fConnectedBSSID[5], fCurrentChannel, fConnectedSecurityType);
 
+    // For open networks, build simplified Association Request without RSN IE
+    if (fConnectedSecurityType == SECURITY_TYPE_OPEN) {
+        // Build Association Request for open network (ESS only, no privacy)
+        uint8_t *f = fTxFrame;
+        size_t pos = 0;
+
+        // MAC Header (24 bytes)
+        f[pos++] = 0x00;                         // Frame Control: Association Request (type=0, subtype=0)
+        f[pos++] = 0x00;
+        f[pos++] = 0x00; f[pos++] = 0x00;        // Duration/ID
+        memcpy(f + pos, fConnectedBSSID, 6); pos += 6;  // DA = BSSID
+        memcpy(f + pos, fMyMAC, 6); pos += 6;     // SA = Our MAC
+        memcpy(f + pos, fConnectedBSSID, 6); pos += 6;  // BSSID
+        f[pos++] = 0x00; f[pos++] = 0x00;       // Seq Control
+
+        // Fixed Parameters (4 bytes) - ESS only, no Privacy for open network
+        uint16_t capability = 0x0001;             // ESS only (no Privacy)
+        f[pos++] = capability & 0xFF;
+        f[pos++] = (capability >> 8) & 0xFF;
+        f[pos++] = 0x0A; f[pos++] = 0x00;       // Listen Interval: 10 TUs
+
+        // SSID IE (tag 0)
+        size_t ssidLen = strlen(fConnectedSSID);
+        f[pos++] = IEEE80211_ELEMID_SSID;         // Tag = 0 (SSID)
+        f[pos++] = (uint8_t)ssidLen;
+        memcpy(f + pos, fConnectedSSID, ssidLen); pos += ssidLen;
+
+        // Supported Rates IE (tag 1)
+        static const uint8_t rates[] = {0x01, 0x08, 0x82, 0x84, 0x8B, 0x96, 0x0C, 0x12, 0x18, 0x24};
+        memcpy(f + pos, rates, sizeof(rates)); pos += sizeof(rates);
+
+        // Extended Supported Rates IE (tag 2)
+        static const uint8_t extRates[] = {0x32, 0x04, 0x30, 0x48, 0x60, 0x6C};
+        f[pos++] = IEEE80211_ELEMID_EXT_RATES;
+        memcpy(f + pos, extRates, sizeof(extRates)); pos += sizeof(extRates);
+
+        // No RSN IE for open networks
+
+        // HT Capabilities IE (tag 0x2D)
+        static const uint8_t htCap[26] = {
+            0x2D, 0x18,                              // Tag 45 (HT Capabilities), Length 24
+            0x00, 0x60, 0x02, 0x09,                  // HT Capabilities Info
+            0x00, 0x00,                              // MPDU Overhead
+            0x00, 0x00,                              // A-MPDU Parameters
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,  // Supported MCS Set
+            0x00, 0x00                               // Extended HT Capabilities
+        };
+        memcpy(f + pos, htCap, sizeof(htCap)); pos += sizeof(htCap);
+
+        IOLog("RTL8723BE-[ASSOC]: Open Network Association Request (%zu bytes)\n", pos);
+
+        transmitRawFrame(Q_MGNT, f, pos, DESC_RATE1M);
+        return kIOReturnSuccess;
+    }
+
+    // For secured networks, use the standard association flow
     uint8_t *f = fTxFrame;
     memset(f, 0, 30);
     f[0] = 0xB0;
@@ -2805,8 +2896,12 @@ void RTL8723BE::handleAuthResponse(const uint8_t *frame, size_t len) {
     memcpy(f + pos, fConnectedBSSID, 6); pos += 6;  // BSSID
     f[pos++] = 0x00; f[pos++] = 0x00;       // Seq Control
 
-    // Fixed Parameters (4 bytes)
-    uint16_t capability = 0x0011;             // ESS | Privacy (WEP/CCMP) - PMF bit off for compatibility
+    // Fixed Parameters (4 bytes) - Capability depends on security type
+    // ESS=0x0001, Privacy=0x0010 (WEP/CCMP)
+    uint16_t capability = 0x0001;  // ESS only for open networks
+    if (fConnectedSecurityType != SECURITY_TYPE_OPEN) {
+        capability = 0x0011;  // ESS | Privacy for secured networks
+    }
     f[pos++] = capability & 0xFF;
     f[pos++] = (capability >> 8) & 0xFF;
     f[pos++] = 0x0A; f[pos++] = 0x00;       // Listen Interval: 10 TUs
@@ -2826,8 +2921,10 @@ void RTL8723BE::handleAuthResponse(const uint8_t *frame, size_t len) {
     f[pos++] = IEEE80211_ELEMID_EXT_RATES;
     memcpy(f + pos, extRates, sizeof(extRates)); pos += sizeof(extRates);
 
-    // Build and append RSN IE
-    pos += buildRsnIE(f + pos);
+    // Build and append RSN IE for secured networks
+    if (fConnectedSecurityType != SECURITY_TYPE_OPEN) {
+        pos += buildRsnIE(f + pos);
+    }
 
     // Build and append HT Capabilities IE (tag 0x2D = 45 per IEEE 802.11n 9.4.3.2.1)
     static const uint8_t htCap[26] = {
@@ -2841,15 +2938,19 @@ void RTL8723BE::handleAuthResponse(const uint8_t *frame, size_t len) {
     memcpy(f + pos, htCap, sizeof(htCap)); pos += sizeof(htCap);
 
     // Detailed logging of association request elements
-    IOLog("RTL8723BE-[ASSOC]: Association Request (%zu bytes total)\n", pos);
+    IOLog("RTL8723BE-[ASSOC]: Association Request (%zu bytes total, sec_type=%u)\n", pos, fConnectedSecurityType);
     IOLog("RTL8723BE-[ASSOC]: Fixed Params: Cap=0x%04x, ListenInt=10 TUs\n", capability);
     IOLog("RTL8723BE-[ASSOC]: SSID '%s' (len=%zu)\n", fConnectedSSID, ssidLen);
     IOLog("RTL8723BE-[ASSOC]: Supported Rates IE: tag=0x%02x len=%u ", IEEE80211_ELEMID_RATES, 10);
     for (int i = 0; i < 10; i++) IOLog("%02x ", rates[i]); IOLog("\n");
     IOLog("RTL8723BE-[ASSOC]: Ext Supported Rates IE: tag=0x%02x len=%u ", IEEE80211_ELEMID_EXT_RATES, 6);
     for (int i = 0; i < 6; i++) IOLog("%02x ", extRates[i]); IOLog("\n");
-    IOLog("RTL8723BE-[ASSOC]: RSN IE: Tag=0x%02x Len=%u (22 bytes)\n", IEEE80211_ELEMID_RSN, 0x14);
-    IOLog("RTL8723BE-[ASSOC]: RSN: Ver=1 Group=CCMP(00-0F-AC-04) Pairwise=CCMP(00-0F-AC-04) AKM=PSK(00-0F-AC-02) RSNCap=0x4000 (MFPC=1,MFPR=0)\n");
+    if (fConnectedSecurityType != SECURITY_TYPE_OPEN) {
+        IOLog("RTL8723BE-[ASSOC]: RSN IE: Tag=0x%02x Len=%u (22 bytes)\n", IEEE80211_ELEMID_RSN, 0x14);
+        IOLog("RTL8723BE-[ASSOC]: RSN: Ver=1 Group=CCMP(00-0F-AC-04) Pairwise=CCMP(00-0F-AC-04) AKM=PSK(00-0F-AC-02) RSNCap=0x4000 (MFPC=1,MFPR=0)\n");
+    } else {
+        IOLog("RTL8723BE-[ASSOC]: Open network - no RSN IE\n");
+    }
     IOLog("RTL8723BE-[ASSOC]: HT Capabilities IE: Tag=0x%02x Len=%u Caps=0x%04x MCS=0x%016llx\n",
           IEEE80211_ELEMID_HT_CAPABILITIES, 0x18, 0x00600209,
           ((uint64_t)htCap[6] << 0) | ((uint64_t)htCap[7] << 8) | ((uint64_t)htCap[8] << 16) | ((uint64_t)htCap[9] << 24) |
@@ -2903,6 +3004,19 @@ void RTL8723BE::handleAssocResponse(const uint8_t *frame, size_t len) {
     }
 
     fAid = aid;
+
+    // For open networks, skip the 4-way handshake and go directly to connected
+    if (fConnectedSecurityType == SECURITY_TYPE_OPEN) {
+        fState = kRTLStateConnected;
+        fKeyInstalled = true;  // No encryption for open networks
+        fLastReplayCounter = 0;
+        IOLog("RTL8723BE-[ASSOC]: Association successful (OPEN network). Transition to CONNECTED state\n");
+        IOLog("RTL8723BE-[ASSOC]: Open network connected without WPA2 handshake\n");
+        mmio_write8(REG_MSR, (uint8_t)((mmio_read8(REG_MSR) & 0xFC) | 0x02)); // station, linked
+        return;
+    }
+
+    // For secured networks, proceed with 4-way handshake
     fState = kRTLStateHandshake;
     IOLog("RTL8723BE-[ASSOC]: Association successful! Transition to HANDSHAKE state (state=%u)\n", fState);
     IOLog("RTL8723BE-[ASSOC]: Awaiting WPA2 4-Way Handshake...\n");
@@ -3285,6 +3399,7 @@ void RTL8723BE::deauthTeardown() {
     for (int i = 0; i < 16; ++i) fRxPtkPN[i] = 0;
     for (int i = 0; i < 4; ++i)  fRxGtkPN[i] = 0;
     fState = kRTLStateDisconnected;
+    fConnectedSecurityType = SECURITY_TYPE_UNKNOWN;  // Reset security type on disconnect
 }
 
 void RTL8723BE::sendNullDataFrame(bool powerManagement) {

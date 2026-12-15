@@ -394,15 +394,20 @@ bool SimulatedDevice::start_scan() {
 
 bool SimulatedDevice::connect(const std::string& ssid,
                              const std::string& passphrase,
-                             const uint8_t target_bssid[6]) {
+                             const uint8_t target_bssid[6],
+                             RTL8723BESecurityType security_type) {
     connected_ssid_ = ssid;
     passphrase_ = passphrase;
+    connected_security_type_ = security_type;
     std::memcpy(connected_bssid_, target_bssid, 6);
 
-    // Derive PMK (PBKDF2 HMAC-SHA1 4096 iterations)
-    rtl_crypto::pbkdf2_sha1(passphrase.c_str(), passphrase.length(),
-                            reinterpret_cast<const uint8_t*>(ssid.c_str()), ssid.length(),
-                            4096, pmk_, 32);
+    // For open networks, skip PMK derivation (no passphrase needed)
+    if (security_type != SECURITY_TYPE_OPEN) {
+        // Derive PMK (PBKDF2 HMAC-SHA1 4096 iterations)
+        rtl_crypto::pbkdf2_sha1(passphrase.c_str(), passphrase.length(),
+                                reinterpret_cast<const uint8_t*>(ssid.c_str()), ssid.length(),
+                                4096, pmk_, 32);
+    }
 
     state_ = WIFI_AUTHENTICATING;
 
@@ -458,7 +463,7 @@ void SimulatedDevice::process_inbound_packet(const uint8_t* frame, size_t len) {
         if (subtype == 8 || subtype == 5) { // Beacon or Probe Response
             DiscoveredAP ap;
             if (parse_beacon_or_probe(frame, len, ap)) {
-                // Merge or add to scan results
+                // Merge or add to scan results (with buffer overflow protection)
                 bool found = false;
                 for (auto& existing : scan_results_) {
                     if (std::memcmp(existing.bssid, ap.bssid, 6) == 0) {
@@ -468,7 +473,11 @@ void SimulatedDevice::process_inbound_packet(const uint8_t* frame, size_t len) {
                     }
                 }
                 if (!found) {
-                    scan_results_.push_back(ap);
+                    // Enforce MAX_SCAN_APS limit to prevent buffer overflow
+                    if (scan_results_.size() < RTL8723BE_MAX_SCAN_APS) {
+                        scan_results_.push_back(ap);
+                    }
+                    // If at limit, ignore the new AP (matches kext behavior)
                 }
             }
         } else if (subtype == 11) { // Authentication Response (from AP to STA)
@@ -479,6 +488,7 @@ void SimulatedDevice::process_inbound_packet(const uint8_t* frame, size_t len) {
             state_ = WIFI_DISCONNECTED;
             std::memset(ptk_, 0, sizeof(ptk_));
             std::memset(gtk_, 0, sizeof(gtk_));
+            std::memset(pmk_, 0, sizeof(pmk_)); // Clear PMK on disconnect as well
         }
     } else if (type == 2) { // Data
         // Check if EAPOL: LLC/SNAP header AA AA 03 00 00 00 88 8E
@@ -633,6 +643,15 @@ void SimulatedDevice::handle_assoc_response(const uint8_t* frame, size_t len) {
     }
 
     fAid = aid & 0x3FFF;
+
+    // For open networks, skip the 4-way handshake and transition directly to CONNECTED
+    if (connected_security_type_ == SECURITY_TYPE_OPEN) {
+        state_ = WIFI_CONNECTED;
+        IOLog("[RTL8723BE-ASSOC]: Association successful! Transition to CONNECTED state (open network)\n");
+        IOLog("[RTL8723BE-ASSOC]: Open network - skipping 4-way handshake\n");
+        return;
+    }
+
     state_ = WIFI_4WAY_HANDSHAKE;
     IOLog("[RTL8723BE-ASSOC]: Association successful! Transition to HANDSHAKE state\n");
     IOLog("[RTL8723BE-ASSOC]: Awaiting WPA2 4-Way Handshake...\n");
