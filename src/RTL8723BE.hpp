@@ -24,6 +24,7 @@
 #include "RTL8723BE_hw.hpp"
 #include "RTL8723BE_ipc.h"
 #include "RTL8723BE_tables.hpp"
+#include "RTL8723BE_firmware.hpp"
 
 #define RTL8723BE_TX_DESC_COUNT  16
 #define RTL8723BE_RX_DESC_COUNT  32
@@ -48,7 +49,7 @@ struct RTLPwrCmd {
 };
 
 // Rate table indices (matches sRateTable order)
-enum {
+enum RateIndex {
     RATE_1M = 0,
     RATE_2M = 1,
     RATE_5_5M = 2,
@@ -61,6 +62,7 @@ enum {
     RATE_36M = 9,
     RATE_48M = 10,
     RATE_54M = 11,
+    RATE_OFDM_54M = 11,  // Alias used by selectTxRate()
     RATE_HT_MCS0 = 12,
     RATE_HT_MCS1 = 13,
     RATE_HT_MCS2 = 14,
@@ -72,12 +74,12 @@ enum {
     NUM_RATES = 20
 };
 
-// Rate control entry: hardware rate code, bitrate (500kbps units), PHY mode, rate index, RSSI threshold
+// Rate control entry: hardware rate code, bitrate (500kbps units), PHY mode, MCS/rate index, RSSI threshold
 struct RateInfo {
     uint8_t hwRate;      // Hardware TX rate code
     uint16_t bitrate;   // Bitrate in 500kbps units (e.g. 2 = 1Mbps, 108 = 54Mbps)
     uint8_t phyMode;    // 0 = unknown, 1 = CCK, 2 = OFDM, 3 = HT
-    uint8_t rateIdx;    // Index into sRateTable
+    uint8_t mcsOrRate;  // MCS index (for HT) or rate index (for CCK/OFDM)
     int8_t rssiThresh;  // RSSI threshold in dBm for rate selection
 };
 
@@ -111,6 +113,15 @@ public:
     IOReturn connect(const RTL8723BEConnectParams *params);
     IOReturn disconnect();
     IOReturn getStatus(RTL8723BEStatus *outStatus);
+
+    // Diagnostics & debug control (called by RTL8723BEUserClient)
+    IOReturn setAntennaPath(uint8_t ant);
+    IOReturn debugReadReg(uint32_t addr, uint32_t width, uint32_t *outValue);
+    IOReturn debugWriteReg(uint32_t addr, uint32_t width, uint32_t value);
+    IOReturn debugReadRF(uint32_t offset, uint32_t *outValue);
+    IOReturn debugWriteRF(uint32_t offset, uint32_t value);
+    IOReturn runIQK(uint32_t *outMask);
+    IOReturn getDiag(RTL8723BEDiag *outDiag);
 
     // Register Accessors
     uint8_t  mmio_read8(uint32_t offset);
@@ -208,6 +219,13 @@ private:
     void deauthTeardown();
     void sendNullDataFrame(bool powerManagement);
 
+    // IQ Calibration (IQK)
+    uint8_t iqkTx(bool pathB);
+    uint8_t iqkRx(bool pathB);
+    void iqkRun(long result[][8], uint8_t t);
+    void iqkFill(long result[][8], uint8_t cand, bool pathB, bool txOnly);
+    uint32_t iqCalibrate();
+
     // IOKit Objects
     IOPCIDevice                   *fPCIDevice;
     IOMemoryMap                   *fMMIOMap;
@@ -283,6 +301,11 @@ private:
     bool                           fAntennaCalibrated;
     uint32_t                       fPassMgmtStart;
     uint32_t                       fPass1Score;
+
+    // IQ Calibration backup arrays
+    uint32_t                       fIqkAdda[16];
+    uint32_t                       fIqkMac[4];
+    uint32_t                       fIqkBB[9];
 
     // Scratch buffers
     uint8_t                        fTxFrame[2048];
